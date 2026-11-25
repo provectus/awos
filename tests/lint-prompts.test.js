@@ -3254,7 +3254,7 @@ test('hire.md asks the registry for recommendations, on consent, and remembers d
   // calls recommend_capabilities one time, asks before it installs any
   // result, keeps results out of agents' `skills:` lists, reports each
   // outcome, and writes declines to hired-agents.md so the next run passes
-  // them in `exclude` (provectus/awos#249). Tech does not call the tool:
+  // them in `declined` (provectus/awos#249). Tech does not call the tool:
   // recommendations are project-wide, and tech runs per spec.
   const hire = readUtf8(path.join(commandsDir, 'hire.md'));
   const checks = [
@@ -3263,8 +3263,12 @@ test('hire.md asks the registry for recommendations, on consent, and remembers d
       'must call recommend_capabilities exactly one time per run',
     ],
     [
-      /as `exclude`[^\n]*`## Declined Recommendations`/,
-      'must pass the declined names from hired-agents.md in `exclude`, or the user is asked again on every run',
+      /as `declined` the names under `## Declined Recommendations`/,
+      'must pass the declined names from hired-agents.md in `declined`, or the user is asked again on every run',
+    ],
+    [
+      /as `exclude`[^\n]*names already in the project[^\n]*\. Pass as `declined`/,
+      'must keep installed names in `exclude` and declined names in `declined`, or the registry cannot drop a result whose required capability the user declined',
     ],
     [
       /never add it to the `skills:` list of an agent, and do not count it as a gap/,

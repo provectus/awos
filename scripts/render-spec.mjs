@@ -46,6 +46,10 @@
  *   },
  *   "requirements": [{ "match": "2.1", "one_liner", "sources": [...], "criteria_names": ["...", ...] }]
  * }
+ *
+ * A finding's anchor is the requirement card id: "r" + section + item for a
+ * one-digit item ("2.1" -> "#r21"), with a dash before a two-digit item
+ * ("1.12" -> "#r1-12") so that 1.12 and 11.2 never share an id.
  */
 
 import fs from 'node:fs';
@@ -85,7 +89,10 @@ function badge(src) {
 
 function anchorFor(heading) {
   const num = heading.match(/^(\d+)\.(\d+)/);
-  if (num) return `r${num[1]}${num[2]}`;
+  // "2.1" -> "r21". A two-digit item keeps a separator ("1.12" -> "r1-12"):
+  // plain concatenation would give 1.12 and 11.2 the same id.
+  if (num)
+    return num[2].length > 1 ? `r${num[1]}-${num[2]}` : `r${num[1]}${num[2]}`;
   return (
     'r-' +
     heading
@@ -233,6 +240,25 @@ function parseBody(body) {
       continue;
     }
 
+    // An indented bullet that is not a checkbox is requirement prose too
+    // (a detail under a top-level bullet); only the acceptance label is not.
+    const nested = line.match(/^\s+- (.+)$/);
+    if (nested) {
+      let text = nested[1];
+      i++;
+      while (i < body.length) {
+        const next = body[i];
+        if (!next.trim()) break;
+        if (/^\s*- /.test(next) || /^#{1,6} /.test(next)) break;
+        text += ' ' + next.trim();
+        i++;
+      }
+      if (!/^\*\*Acceptance Criteria:?\*\*/i.test(text.trim())) {
+        pushText(text);
+      }
+      continue;
+    }
+
     // Tables are checked before the paragraph branch below: their rows are
     // neither bullets nor a bare rule, so that branch would otherwise fold the
     // whole table — pipes, dashes and all — into one run-on paragraph.
@@ -275,6 +301,7 @@ function splitFlatRequirements(section) {
   if (!parseBody(section.body).criteria.length) return [];
 
   const groups = [];
+  const lead = [];
   for (const line of section.body) {
     const top = line.match(/^- (.+)$/);
     const isCheckbox = /^- \[( |x|X)\]/.test(line);
@@ -284,12 +311,19 @@ function splitFlatRequirements(section) {
       groups.push([line]);
     } else if (groups.length) {
       groups[groups.length - 1].push(line);
+    } else {
+      lead.push(line);
     }
   }
 
-  return groups
-    .map((body, idx) => ({ title: `${sectionNumber}.${idx + 1}`, body }))
-    .filter((sub) => parseBody(sub.body).criteria.length > 0);
+  // A requirement without criteria still renders, as it does in the
+  // subsection shape. Text before the first requirement rides on the first
+  // unit as `lead` and renders above its card.
+  return groups.map((body, idx) => ({
+    title: `${sectionNumber}.${idx + 1}`,
+    body,
+    ...(idx === 0 ? { lead } : {}),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +390,17 @@ function renderBlocks(blocks, textTag, textClass) {
     .join('\n');
 }
 
+// Text a requirements section carries before its first requirement. It rides
+// on the first unit and renders above that card; a checkbox written there is
+// shown too, because the status bar counts it.
+function renderLead(lines) {
+  const parsed = parseBody(lines || []);
+  const parts = [renderBlocks(parsed.blocks, 'p', 'prose')];
+  if (parsed.criteria.length) parts.push(renderCriteria(parsed, null));
+  const html = parts.filter(Boolean).join('\n');
+  return html ? `${html}\n` : '';
+}
+
 function renderRequirement(sub, vm) {
   const parsed = parseBody(sub.body);
   const vmReq = findVmRequirement(vm, sub.title);
@@ -368,7 +413,7 @@ function renderRequirement(sub, vm) {
       ? `<p class="oneliner">${inline(vmReq.one_liner)}</p>`
       : '';
   const prose = renderBlocks(parsed.blocks, 'p', 'prose');
-  return `<section class="req" id="${id}">
+  return `${renderLead(sub.lead)}<section class="req" id="${id}">
   <h3><span>${inline(sub.title)}</span><span class="provrow">${badges}</span></h3>
   ${oneLiner}
   ${prose}
@@ -412,7 +457,8 @@ function renderScope(section) {
     })
     .join('\n');
   if (!cols) return renderGenericSection(section);
-  return `<h2 id="scope">${inline(section.title)}</h2>\n<div class="cols">${cols}</div>`;
+  const lead = renderBlocks(parseBody(section.body).blocks, 'p', '');
+  return `<h2 id="scope">${inline(section.title)}</h2>\n${lead}\n<div class="cols">${cols}</div>`;
 }
 
 function renderDecisions(vm) {
@@ -639,7 +685,7 @@ const CSS = `
   .d-head { fill: var(--muted); }
   .tabs { margin-top: 12px; }
   .tabbar { display: flex; gap: 4px; border-bottom: 2px solid var(--line); }
-  .tabbar button { appearance: none; border: none; background: none; color: var(--muted); font: 600 14px/1.4 inherit; padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+  .tabbar button { appearance: none; border: none; background: none; color: var(--muted); font: inherit; font-weight: 600; font-size: 14px; line-height: 1.4; padding: 8px 14px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; }
   .tabbar button.active { color: var(--ink); border-bottom-color: var(--accent); }
   .tabbar button .count { font-weight: 400; color: var(--muted); font-size: 12.5px; }
   .tabpanel { display: none; padding: 6px 2px 0; }
@@ -731,7 +777,9 @@ function render(md, rawVm) {
       // yields a unit, the section still renders generically below: showing it
       // unenriched beats dropping it.
       const subs = section.subs.length
-        ? section.subs
+        ? section.subs.map((sub, idx) =>
+            idx === 0 ? { ...sub, lead: section.body } : sub
+          )
         : splitFlatRequirements(section);
       if (subs.length) requirementSubs.push(...subs);
       else genericSections.push(section);

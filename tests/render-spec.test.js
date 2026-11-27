@@ -374,7 +374,7 @@ test("renderer matches requirements by exact number — 2.1 must not claim 2.10'
     ],
   };
   const { html } = renderInTemp(vm, { md });
-  const cardTwoTen = html.slice(html.indexOf('id="r210"'));
+  const cardTwoTen = html.slice(html.indexOf('id="r2-10"'));
   assert.ok(
     cardTwoTen.includes('ONE-LINER FOR TWO-POINT-TEN') &&
       !cardTwoTen.startsWith('ONE-LINER FOR TWO-POINT-ONE'),
@@ -549,5 +549,212 @@ test('renderer degrades to a generic render when no view-model is given — it n
   assert.ok(
     !html.includes('Decisions to approve'),
     'view-model-only sections must be omitted, not rendered empty, when no view-model is given'
+  );
+});
+
+// Content the renderer used to drop or mis-anchor. Both requirement shapes are
+// covered: the template's flat bullets and numbered "### N.M" subsections.
+const FLAT_LOSSLESS_MD = `# Functional Specification: Fixture
+
+- **Status:** Draft
+
+## 1. Overview
+
+Some overview.
+
+## 2. Functional Requirements
+
+LEADIN-FLAT intro paragraph.
+
+- **Rule one:** first requirement.
+  - NESTED-DETAIL plain sub bullet.
+  - **Acceptance Criteria:**
+    - [ ] Criterion A
+- BARE-REQUIREMENT with no criteria.
+- **Rule three:** third.
+  - **Acceptance Criteria:**
+    - [x] Criterion C
+
+## 3. Scope and Boundaries
+
+SCOPE-LEADIN text before subsections.
+
+### In-Scope
+
+- thing in
+
+### Out-of-Scope
+
+- thing out
+`;
+
+const SUBSECTIONS_LOSSLESS_MD = `# Functional Specification: Subs
+
+- **Status:** Draft
+
+## 1. Functional Requirements
+
+LEADIN-SUBS intro.
+
+### 1.1 Req
+
+- [ ] c1
+
+### 1.2 Req
+
+- [ ] c2
+
+### 1.12 Req
+
+- [ ] c12
+
+## 11. More Requirements
+
+### 11.2 Other
+
+- [ ] cx
+`;
+
+function cardIds(html) {
+  return [...html.matchAll(/<section class="req" id="([^"]*)"/g)].map(
+    (m) => m[1]
+  );
+}
+
+test('renderer keeps an indented plain bullet under a requirement and still hides the Acceptance Criteria label', () => {
+  const { html } = renderInTemp(undefined, { md: FLAT_LOSSLESS_MD });
+  assert.ok(
+    html.includes('<p class="prose">NESTED-DETAIL plain sub bullet.</p>'),
+    'an indented non-checkbox bullet is requirement prose and must reach the page — dropping it loses contract text the header promises to extract verbatim'
+  );
+  assert.ok(
+    !/Acceptance Criteria:/.test(html),
+    'the nested **Acceptance Criteria:** label must not render as prose — the criteria block already carries its own heading'
+  );
+  assert.ok(
+    html.includes('Criterion A') && html.includes('Criterion C'),
+    'criteria nested under the label must still be extracted'
+  );
+});
+
+test('renderer keeps a flat requirement that has no acceptance criteria, without renumbering its neighbours', () => {
+  const { html } = renderInTemp(undefined, { md: FLAT_LOSSLESS_MD });
+  assert.ok(
+    html.includes('BARE-REQUIREMENT with no criteria.'),
+    'a flat requirement bullet without criteria must still render, as a criteria-less ### subsection does'
+  );
+  assert.deepStrictEqual(
+    cardIds(html),
+    ['r21', 'r22', 'r23'],
+    'flat requirements are numbered by position, so the criteria-less one is card r22 and the third stays r23'
+  );
+});
+
+test('renderer keeps text written before the first requirement, in the flat shape and in the ### N.M shape', () => {
+  const flat = renderInTemp(undefined, { md: FLAT_LOSSLESS_MD }).html;
+  assert.ok(
+    flat.includes('<p class="prose">LEADIN-FLAT intro paragraph.</p>'),
+    'flat shape: a paragraph between the section heading and the first requirement bullet must reach the page'
+  );
+  assert.ok(
+    flat.indexOf('LEADIN-FLAT') < flat.indexOf('id="r21"'),
+    'flat shape: the lead-in text must render above the first requirement card'
+  );
+  const subs = renderInTemp(undefined, { md: SUBSECTIONS_LOSSLESS_MD }).html;
+  assert.ok(
+    subs.includes('<p class="prose">LEADIN-SUBS intro.</p>'),
+    '### N.M shape: text between the section heading and the first subsection must reach the page'
+  );
+  assert.ok(
+    subs.indexOf('LEADIN-SUBS') < subs.indexOf('id="r11"'),
+    '### N.M shape: the lead-in text must render above the first requirement card'
+  );
+  assert.strictEqual(
+    subs.split('LEADIN-SUBS').length - 1,
+    1,
+    'the lead-in text must render once, not once per requirement card'
+  );
+});
+
+test('renderer shows a checkbox written before the first requirement — the status bar counts it', () => {
+  const md = SUBSECTIONS_LOSSLESS_MD.replace(
+    'LEADIN-SUBS intro.',
+    'LEADIN-SUBS intro.\n\n- [x] LEAD-CRITERION holds for every requirement'
+  );
+  const { html } = renderInTemp(undefined, { md });
+  assert.ok(
+    html.includes('1 of 5 criteria verified'),
+    'the status bar counts the section-level checkbox together with the four requirement criteria'
+  );
+  assert.ok(
+    html.includes('LEAD-CRITERION holds for every requirement'),
+    'a counted criterion must also be shown — the page must never count criteria it does not show'
+  );
+});
+
+test('renderer keeps text written under the Scope heading before its subsections', () => {
+  const { html } = renderInTemp(undefined, { md: FLAT_LOSSLESS_MD });
+  assert.ok(
+    html.includes('<p>SCOPE-LEADIN text before subsections.</p>'),
+    'text directly under the Scope heading must reach the page'
+  );
+  assert.ok(
+    html.indexOf('id="scope"') < html.indexOf('SCOPE-LEADIN') &&
+      html.indexOf('SCOPE-LEADIN') < html.indexOf('<div class="cols">'),
+    'the Scope lead-in must sit between the Scope heading and the in/out columns'
+  );
+  assert.ok(
+    html.includes('<li>thing in</li>') && html.includes('<li>thing out</li>'),
+    'the in-scope and out-of-scope columns must still render'
+  );
+});
+
+test('renderer gives every requirement card a unique id — 1.12 and 11.2 must not share one, and one-digit items keep the rNM form', () => {
+  const vm = {
+    findings: {
+      code: [
+        { text: 'FINDING-FOR-1-12', impact: 'x', anchor: '#r1-12' },
+        { text: 'FINDING-FOR-11-2', impact: 'x', anchor: '#r112' },
+      ],
+    },
+  };
+  const { html } = renderInTemp(vm, { md: SUBSECTIONS_LOSSLESS_MD });
+  const ids = cardIds(html);
+  assert.deepStrictEqual(
+    ids,
+    ['r11', 'r12', 'r1-12', 'r112'],
+    'a two-digit item keeps a dash (1.12 -> r1-12) so it cannot collide with 11.2 (r112); one-digit items stay rNM'
+  );
+  assert.strictEqual(
+    new Set(ids).size,
+    ids.length,
+    'two cards sharing an HTML id makes a finding link land on the wrong requirement'
+  );
+  assert.ok(
+    html.includes('href="#r1-12"') && html.includes('href="#r112"'),
+    'findings anchored to #r1-12 and #r112 must both link, each to its own card'
+  );
+  const sample = renderInTemp(SAMPLE_VM).html;
+  assert.deepStrictEqual(
+    cardIds(sample),
+    ['r21'],
+    'the documented #r21 anchor for requirement 2.1 must stay unchanged'
+  );
+});
+
+test('renderer styles the findings tab buttons with a valid font declaration', () => {
+  const { html } = renderInTemp(SAMPLE_VM);
+  const rule = (html.match(/\.tabbar button \{[^}]*\}/) || [''])[0];
+  assert.ok(rule, 'the page stylesheet must carry a .tabbar button rule');
+  assert.ok(
+    !/font:\s*[^;]*\S\s+inherit\s*;/.test(rule),
+    'the font shorthand must not mix inherit with other values — browsers discard the whole declaration'
+  );
+  assert.ok(
+    /font:\s*inherit;/.test(rule) &&
+      /font-weight:\s*600;/.test(rule) &&
+      /font-size:\s*14px;/.test(rule) &&
+      /line-height:\s*1\.4;/.test(rule),
+    'the tab buttons must inherit the page font and set weight 600, size 14px and line-height 1.4 as separate valid declarations'
   );
 });

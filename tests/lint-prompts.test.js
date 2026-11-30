@@ -2113,7 +2113,7 @@ test(`plugin.json version matches the awos marketplace entry and equals ${EXPECT
 // The better plugin has its own independent version line. Its discipline
 // is three files moving together: its plugin.json, its marketplace.json entry,
 // and this pinned literal.
-const EXPECTED_BETTER_PLUGIN_VERSION = '0.5.0';
+const EXPECTED_BETTER_PLUGIN_VERSION = '0.6.0';
 
 test(`better plugin.json version matches its marketplace entry and equals ${EXPECTED_BETTER_PLUGIN_VERSION}`, () => {
   const pluginManifest = JSON.parse(
@@ -2142,6 +2142,126 @@ test(`better plugin.json version matches its marketplace entry and equals ${EXPE
     pluginManifest.version,
     EXPECTED_BETTER_PLUGIN_VERSION,
     `plugins/better/.claude-plugin/plugin.json version must be "${EXPECTED_BETTER_PLUGIN_VERSION}" — the better version moves as one deliberate commit (its plugin.json + its marketplace.json entry + this pin, together) when plugin behavior changes. Got "${pluginManifest.version}"`
+  );
+});
+
+// /better:configure-local-interaction writes a script and a record into the
+// user's project. Future callers will read both, so the parts of the contract a
+// grep can catch are pinned here; whether a generated script really isolates
+// worktrees is behavioral and is verified by hand.
+const localInteractionSkillPath = path.join(
+  repoRoot,
+  'plugins',
+  'better',
+  'skills',
+  'configure-local-interaction',
+  'SKILL.md'
+);
+
+test('configure-local-interaction SKILL.md exists with name and description frontmatter', () => {
+  assert.ok(
+    fs.existsSync(localInteractionSkillPath),
+    'plugins/better/skills/configure-local-interaction/SKILL.md must exist — it is what /better:configure-local-interaction loads'
+  );
+  const { data } = parse(readUtf8(localInteractionSkillPath));
+  assert.equal(
+    data.name,
+    'configure-local-interaction',
+    'SKILL.md frontmatter name must be "configure-local-interaction" — the slash command is derived from it'
+  );
+  assert.ok(
+    data.description,
+    'SKILL.md frontmatter must have a description — it is how the skill is listed and matched'
+  );
+});
+
+test('configure-local-interaction defines the script contract: fixed paths, four verbs, JSON description keys', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  for (const fixedPath of [
+    'context/interaction/instance',
+    'context/interaction/interaction.md',
+    'context/interaction/.state/',
+  ]) {
+    assert.ok(
+      src.includes(fixedPath),
+      `SKILL.md must name the fixed path "${fixedPath}" — callers find the script, the record and the per-instance state there without introspection`
+    );
+  }
+  for (const verb of ['up', 'reset', 'info', 'down']) {
+    assert.ok(
+      src.includes(`- \`${verb}\` — `),
+      `SKILL.md must define the script verb "${verb}" in the contract list — the four verbs are what a caller may run`
+    );
+  }
+  for (const key of ['"instance"', '"root"', '"shell"', '"surfaces"']) {
+    assert.ok(
+      src.includes(key),
+      `SKILL.md's example description must carry the key ${key} — callers read the instance from these keys`
+    );
+  }
+});
+
+test('configure-local-interaction isolates instances per checkout, so worktrees never collide', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  assert.ok(
+    src.includes('git rev-parse --show-toplevel'),
+    'SKILL.md must derive the instance name from the checkout root (git rev-parse --show-toplevel) — that is what gives each worktree its own instance'
+  );
+  assert.ok(
+    /Two worktrees of one repository get two names/.test(src),
+    'SKILL.md must state that two worktrees get two instance names'
+  );
+  assert.ok(
+    /Ports are found, never assumed/.test(src),
+    'SKILL.md must require a free port to be picked at `up` — a fixed port collides with a second worktree'
+  );
+  assert.ok(
+    /Data belongs to the instance/.test(src),
+    'SKILL.md must require per-instance data — a shared data store lets one worktree reset another'
+  );
+  assert.ok(
+    /collision check/i.test(src),
+    'SKILL.md proof must include the collision check (run `up` with the port held busy)'
+  );
+});
+
+test('configure-local-interaction keeps reset deterministic and tracked files untouched', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  assert.ok(
+    src.includes('`reset` restores; it never regenerates'),
+    'SKILL.md must rule that reset restores a snapshot and never regenerates — a regenerating reset gives different data each time'
+  );
+  assert.ok(
+    /fingerprint/.test(src),
+    'SKILL.md proof must compare a data fingerprint around reset'
+  );
+  assert.ok(
+    src.includes('The script changes no file git tracks'),
+    'SKILL.md must rule that the script changes no tracked file'
+  );
+  assert.ok(
+    /never takes a connection string, a database name or a data path from the caller's environment/.test(
+      src
+    ),
+    'SKILL.md must keep the reset-safety rule: the script sets the data store location itself'
+  );
+});
+
+test('configure-local-interaction writes the record statuses and the CLAUDE.md pointer section', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  for (const status of ['## Status: configured', '## Status: none']) {
+    assert.ok(
+      src.includes(status),
+      `SKILL.md must define the record marker "${status}"`
+    );
+  }
+  assert.ok(
+    src.includes('## Running the project locally'),
+    'SKILL.md must write the "## Running the project locally" section into the project CLAUDE.md — it is how sessions outside AWOS commands learn the script exists'
+  );
+  assert.ok(
+    src.includes('## When the files already exist'),
+    'SKILL.md must carry the rules for a run on existing files (run unchanged, amend only for a seen reason)'
   );
 });
 

@@ -1,6 +1,6 @@
 # Better Plugin (experimental)
 
-The `better` namespace holds experimental, higher-rigor forks of core AWOS commands. It holds one command, `/better:implement`: one command that takes an agreed spec from its technical plan to verified completion. It splits the work into units, delegates each, keeps its state in a `run.md` checkpoint next to the spec, and does not call the spec done until every acceptance criterion has been checked against the agreement.
+The `better` namespace holds experimental, higher-rigor forks of core AWOS commands. It holds one command, `/better:implement`, and one skill, `/better:configure-local-interaction` (described at the end of this page). `/better:implement` takes an agreed spec from its technical plan to verified completion. It splits the work into units, delegates each, keeps its state in a `run.md` checkpoint next to the spec, and does not call the spec done until every acceptance criterion has been checked against the agreement.
 
 ## Install
 
@@ -46,12 +46,33 @@ The orchestrator never edits code, configuration or schemas itself; every change
 | Git commits                   | One per finished slice, on `awos/<spec directory>` when the run started on the default branch, plus a final commit of the spec directory when the repository tracks it. Only the run's own changes.   |
 | Chat report                   | Opens with `Implementation run complete.` — the line the profiler plugin reads — then status, units, criteria, substitutions, open items and the next command. `/profiler:implement` works unchanged. |
 
+## `/better:configure-local-interaction`
+
+Gives agents a way to run the project and poke it. It needs no AWOS core installation and no spec; run it once per repository.
+
+```
+/better:configure-local-interaction
+```
+
+It reads how the repository says it runs, then writes and proves:
+
+| File                                 | Contract                                                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `context/interaction/instance`       | A script with four verbs. `up` starts an instance that belongs to the current checkout and prints JSON with its URL, sign-in and commands; `reset` returns its data to the same known state every time; `info`; `down`.  |
+| `context/interaction/interaction.md` | The record: which surfaces exist (web UI, API, data store, logs), what each is for, how the tests run, and what cannot be reached locally. It holds no port, URL or absolute path — those come from the script's output. |
+| `CLAUDE.md`                          | One section, "Running the project locally", pointing at the two files above, so any session in the repository knows how to start the project.                                                                            |
+
+The instance is named after the checkout's path, picks a free port when it starts, and keeps its own data, so every git worktree gets a separate instance and two agents working in two worktrees never share a port or a database. Downloaded images and installed packages are shared between instances.
+
+Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, and `up` is run once with its port held busy to confirm it moves to another. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet; local targets only.
+
 ## Plugin structure
 
 ```
 better/
 ├── .claude-plugin/plugin.json   # manifest (independent version line)
 ├── commands/implement.md        # /better:implement
+├── skills/configure-local-interaction/SKILL.md   # /better:configure-local-interaction
 └── README.md
 ```
 

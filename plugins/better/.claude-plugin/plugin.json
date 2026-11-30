@@ -1,7 +1,7 @@
 {
   "name": "better",
-  "version": "0.5.0",
-  "description": "Experimental one-command implementation: /better:implement splits an agreed spec into units, delegates each by path, commits each finished slice, checks every unit against its acceptance criteria, and verifies the whole against the agreement before the spec is called done, with run.md in the spec directory as the resumable checkpoint.",
+  "version": "0.6.0",
+  "description": "Experimental one-command implementation: /better:implement splits an agreed spec into units, delegates each by path, commits each finished slice, checks every unit against its acceptance criteria, and verifies the whole against the agreement before the spec is called done, with run.md in the spec directory as the resumable checkpoint. Also /better:configure-local-interaction: writes a script that starts an isolated local instance of the project per checkout, so agents in separate worktrees can run and poke it without colliding.",
   "author": {
     "name": "Provectus"
   },
@@ -10,6 +10,8 @@
     "implement",
     "verification",
     "orchestration",
-    "run.md"
+    "run.md",
+    "local-instance",
+    "worktrees"
   ]
 }

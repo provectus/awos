@@ -64,7 +64,14 @@ It reads how the repository says it runs, then writes and proves:
 
 The instance is named after the checkout's path, picks a free port when it starts, and keeps its own data, so every git worktree gets a separate instance and two agents working in two worktrees never share a port or a database. Downloaded images and installed packages are shared between instances.
 
-Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, and `up` is run once with its port held busy to confirm it moves to another. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet; local targets only.
+A worktree can be deleted without `down` being run — Claude Code removes its own worktrees when a session ends — which would leave the instance running with nothing to stop it. Each instance is marked with the checkout it belongs to, and `up` first removes the instances of this project whose checkout no longer exists.
+
+Two things to know when working in worktrees:
+
+- Commit the generated files to the default branch. A worktree holds only tracked files, and the worktrees Claude Code creates for subagents branch from the default branch unless `worktree.baseRef` is `"head"`.
+- Do not list `context/interaction/.state/` in `.worktreeinclude`. It holds one instance's port and data, and a new worktree has to start with its own.
+
+Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, `up` is run once with its port held busy to confirm it moves to another, and once with a stand-in orphan to confirm it is removed. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet; local targets only.
 
 ## Plugin structure
 

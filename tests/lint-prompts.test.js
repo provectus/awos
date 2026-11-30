@@ -2225,6 +2225,26 @@ test('configure-local-interaction isolates instances per checkout, so worktrees 
   );
 });
 
+test('configure-local-interaction removes instances whose checkout is gone, and only those', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  assert.ok(
+    /Orphans are removed/.test(src),
+    'SKILL.md contract must carry the orphan rule — a worktree deleted without `down` leaves its instance running and holding a port'
+  );
+  assert.ok(
+    /each one whose checkout directory no longer exists/.test(src),
+    'SKILL.md must have `up` remove the instances whose checkout directory no longer exists'
+  );
+  assert.ok(
+    /An instance whose checkout still exists is never touched/.test(src),
+    'SKILL.md must forbid touching an instance whose checkout still exists — orphan cleanup must not stop another worktree'
+  );
+  assert.ok(
+    /orphan check/i.test(src),
+    'SKILL.md proof must include the orphan check (a stand-in instance with a checkout path that does not exist)'
+  );
+});
+
 test('configure-local-interaction keeps reset deterministic and tracked files untouched', () => {
   const src = readUtf8(localInteractionSkillPath);
   assert.ok(

@@ -3209,7 +3209,11 @@ test('hire.md and tech.md keep command skills out of skills: and report them as 
   // command in the final report (provectus/awos#249).
   const prompts = {
     'hire.md': {
-      excluded: /never add it to the `skills:` list of an agent/,
+      // Anchored on the Step 4.4 wording: the Step 4.5 recommendation rule
+      // says "never add it to the `skills:` list of an agent" too, so a
+      // looser pattern stays green when the command-skill rule is deleted.
+      excluded:
+        /Install it when the user agrees, but never add it to the `skills:` list of an agent \(Step 6\)/,
       report: /\*\*Commands Installed:\*\*[^\n]*as its command/,
     },
     'tech.md': {
@@ -3293,6 +3297,10 @@ test('hire.md asks the registry for recommendations, on consent, and remembers d
     [
       /call `report_recommendation` one time per result[^\n]*`installed`[^\n]*`declined`[^\n]*`not_answered`/,
       'must report each recommendation outcome so the registry can tell useful entries from noise',
+    ],
+    [
+      /If a gate gets no answer[^\n]*first run Step 5\.7 for them, so the registry gets `not_answered`/,
+      'must still run Step 5.7 when a gate gets no answer — that path jumps to Step 6, and without this the `not_answered` outcome is never reported in the one case it exists for',
     ],
     [
       /## Declined Recommendations\n\n\(one bullet per registry recommendation the user declined\)/,

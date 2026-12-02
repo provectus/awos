@@ -2113,7 +2113,7 @@ test(`plugin.json version matches the awos marketplace entry and equals ${EXPECT
 // The better plugin has its own independent version line. Its discipline
 // is three files moving together: its plugin.json, its marketplace.json entry,
 // and this pinned literal.
-const EXPECTED_BETTER_PLUGIN_VERSION = '0.6.0';
+const EXPECTED_BETTER_PLUGIN_VERSION = '0.7.0';
 
 test(`better plugin.json version matches its marketplace entry and equals ${EXPECTED_BETTER_PLUGIN_VERSION}`, () => {
   const pluginManifest = JSON.parse(
@@ -2274,6 +2274,150 @@ test('configure-local-interaction keeps reset deterministic and tracked files un
       src
     ),
     'SKILL.md must keep the reset-safety rule: the script sets the data store location itself'
+  );
+});
+
+test('configure-local-interaction gives every dependency a form, in order of how much it leaves working', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  const refPath = path.join(
+    path.dirname(localInteractionSkillPath),
+    'references',
+    'dependencies.md'
+  );
+  assert.ok(
+    fs.existsSync(refPath),
+    'plugins/better/skills/configure-local-interaction/references/dependencies.md must exist — SKILL.md sends the agent there for the dependency rules'
+  );
+  assert.ok(
+    src.includes('references/dependencies.md'),
+    'SKILL.md must point at references/dependencies.md'
+  );
+  const ref = readUtf8(refPath);
+  for (const mode of ['local', 'remote', 'stub']) {
+    assert.ok(
+      src.includes(`\`${mode}\` (`),
+      `SKILL.md field rules must define the dependency Mode "${mode}"`
+    );
+    assert.ok(
+      new RegExp(`### \\d\\. \`${mode}\``).test(ref),
+      `references/dependencies.md must have a numbered section for the form "${mode}" — the numbering is the order of preference`
+    );
+  }
+  assert.ok(
+    ref.indexOf('`local`') < ref.indexOf('`remote`') &&
+      ref.indexOf('`remote`') < ref.indexOf('`stub`'),
+    'references/dependencies.md must order the forms local, remote, stub — a stub is not the first choice'
+  );
+  assert.ok(
+    /Told by/.test(src) && /Told by/.test(ref),
+    'both files must carry the "Told by" field — the variable that tells the application where a dependency is, which is what the script redirects'
+  );
+});
+
+test('configure-local-interaction accounts for every dependency and keeps machine shortages out of the record', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  assert.ok(
+    /Every dependency the inventory found is accounted for in the record/.test(
+      src
+    ) && /"Not stubbed" with neither reason is not a valid line/.test(src),
+    'SKILL.md must require every inventoried dependency to end as a Depends-on entry or a limit with one of the two reasons a stub cannot be made — a dependency skipped without a reason is unfinished work'
+  );
+  assert.ok(
+    /A second table: every dependency the inventory found, one row each/.test(
+      src
+    ),
+    'SKILL.md Step 7 must print the dependency table in the report — it is how the user sees what the instance does not cover'
+  );
+  assert.ok(
+    /A limit is a fact about the project, true on every machine/.test(src),
+    'SKILL.md must keep a machine shortage out of ## Limits — the record is shared with machines that may not have it'
+  );
+  assert.ok(
+    /A question never recommends a lesser form while a fuller one can be made to work/.test(
+      src
+    ),
+    'SKILL.md must forbid recommending a lesser form of a dependency when a fuller one works'
+  );
+});
+
+test('configure-local-interaction leaves the choices about real services to the user', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  const ref = readUtf8(
+    path.join(
+      path.dirname(localInteractionSkillPath),
+      'references',
+      'dependencies.md'
+    )
+  );
+  assert.ok(
+    /Never pick an environment yourself/.test(ref),
+    'references/dependencies.md must forbid picking a remote environment without the user — a name does not tell development from production'
+  );
+  assert.ok(
+    /Each service is decided separately/.test(ref) &&
+      /A service the user does not choose is not thereby unreachable/.test(
+        ref
+      ) &&
+      /A stub can be made when two things hold/.test(ref),
+    'references/dependencies.md must keep the stub-by-default rule — the user chooses which services are used for real, a service not chosen is stubbed when the application can be redirected and its contract is evidenced, and only otherwise is it a limit'
+  );
+  assert.ok(
+    /never pointed at the real store/.test(ref) &&
+      /The names come from the code, not from the real store/.test(ref) &&
+      /are never copied/.test(ref) &&
+      /This step comes last on purpose/.test(ref) &&
+      /Every name it asked for is on one of the two lists/.test(ref) &&
+      /every secret name the application asked for is one of them/.test(src) &&
+      /with the tests' own environment and not the instance's/.test(src),
+    "references/dependencies.md must keep the secret-store rules: the instance has its own store, secret names come from the code, only the secrets of remote dependencies are copied, the generated secrets of local and stub dependencies are written last so a mistaken copy does not survive, the proof has a numbered step comparing the names the application requested against the two lists, and tests run in the instance's runtime with their own environment"
+  );
+  assert.ok(
+    /one question per service/.test(ref),
+    'references/dependencies.md must ask about a paid service one service at a time'
+  );
+  assert.ok(
+    /Listing and describing calls only/.test(ref),
+    'references/dependencies.md must keep the AWS search read-only'
+  );
+  assert.ok(
+    /never taken from a shared environment/.test(src),
+    "SKILL.md must keep the project's own data out of shared environments — two worktrees cannot reset a shared store"
+  );
+  assert.ok(
+    /Never print, copy or record the value of a token/.test(ref),
+    "references/dependencies.md must limit what is read from a developer's .env to names and addresses"
+  );
+});
+
+test('configure-local-interaction builds the instance environment and keeps stubs honest', () => {
+  const src = readUtf8(localInteractionSkillPath);
+  const ref = readUtf8(
+    path.join(
+      path.dirname(localInteractionSkillPath),
+      'references',
+      'dependencies.md'
+    )
+  );
+  assert.ok(
+    /The environment is built, not inherited/.test(src),
+    "SKILL.md contract must have the script assemble the instance's environment — an inherited .env can point an instance at a shared environment"
+  );
+  assert.ok(
+    /INTERACTION_PROOF_MARKER/.test(src),
+    'SKILL.md proof must check with a marker variable that the caller environment is not inherited'
+  );
+  assert.ok(
+    /A weakened sign-in stays on this machine/.test(src),
+    'SKILL.md must bind an instance with a development sign-in to loopback only'
+  );
+  assert.ok(
+    /its own local port/.test(src) && /Two worktrees get two tunnels/.test(ref),
+    'a tunnel must belong to the instance, with its own port per worktree'
+  );
+  assert.ok(
+    /refuses a request it has no answer for/.test(ref) &&
+      /log of the requests it received/.test(ref),
+    'references/dependencies.md must require a stub to refuse unknown requests and to log what it received'
   );
 });
 

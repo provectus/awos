@@ -2232,8 +2232,18 @@ test('configure-local-interaction removes instances whose checkout is gone, and 
     'SKILL.md contract must carry the orphan rule — a worktree deleted without `down` leaves its instance running and holding a port'
   );
   assert.ok(
-    /each one whose checkout directory no longer exists/.test(src),
-    'SKILL.md must have `up` remove the instances whose checkout directory no longer exists'
+    /each one whose checkout is gone/.test(src),
+    'SKILL.md must have `up` remove the instances whose checkout is gone'
+  );
+  assert.ok(
+    /A checkout is there when its path holds the repository's `\.git` entry/.test(
+      src
+    ) && /The directory by itself is not the test/.test(src),
+    'SKILL.md must test a checkout by its `.git` entry, not by the directory — a mount can keep an empty directory alive after the worktree is removed'
+  );
+  assert.ok(
+    /with a checkout path that is an empty directory/.test(src),
+    'SKILL.md orphan check must use a stand-in whose checkout path is an existing empty directory, so a directory-only test fails the proof'
   );
   assert.ok(
     /An instance whose checkout still exists is never touched/.test(src),
@@ -2241,7 +2251,7 @@ test('configure-local-interaction removes instances whose checkout is gone, and 
   );
   assert.ok(
     /orphan check/i.test(src),
-    'SKILL.md proof must include the orphan check (a stand-in instance with a checkout path that does not exist)'
+    'SKILL.md proof must include the orphan check (a stand-in instance whose checkout path holds no `.git` entry)'
   );
 });
 

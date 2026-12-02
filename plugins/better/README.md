@@ -64,7 +64,7 @@ It reads how the repository says it runs, then writes and proves:
 
 The instance is named after the checkout's path, picks a free port when it starts, and keeps its own data, so every git worktree gets a separate instance and two agents working in two worktrees never share a port or a database. Downloaded images and installed packages are shared between instances.
 
-A worktree can be deleted without `down` being run — Claude Code removes its own worktrees when a session ends — which would leave the instance running with nothing to stop it. Each instance is marked with the checkout it belongs to, and `up` first removes the instances of this project whose checkout no longer exists.
+A worktree can be deleted without `down` being run — Claude Code removes its own worktrees when a session ends — which would leave the instance running with nothing to stop it. Each instance is marked with the checkout it belongs to, and `up` first removes the instances of this project whose checkout is gone. A checkout counts as present only when its path still holds a `.git` entry, because an instance that mounts something inside the checkout can keep an empty directory there after the worktree is removed.
 
 Two things to know when working in worktrees:
 

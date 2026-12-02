@@ -197,17 +197,21 @@ Every file is on disk, so every question below refines something that already ex
 
 The spec content is now final for this run, so render the human-facing review page. This step is unconditional — every run produces the page — but its failure is never fatal: if `node` is missing (`command -v node`) or the script errors, report that the render was skipped and why, and continue to the report; the markdown remains canonical.
 
-1. Author the **view-model** — the re-shaped, human-friendly representation of what this session learned. Write it as JSON to a temporary file outside the project, following the schema documented at the top of the renderer script. Resolve the temp paths once, with a fallback for an unset `TMPDIR`, and reuse those exact paths for every write, render, and cleanup below:
+1. Author the **view-model** — the re-shaped, human-friendly representation of what this session learned. Write it as JSON to a temporary file outside the project, following the schema documented at the top of the renderer script. Create one private temp directory for this run, with a fallback for an unset `TMPDIR`, and keep both temp files inside it:
 
    ```bash
-   view_model_path="${TMPDIR:-/tmp}/spec-view-[index].json"
-   artifact_path="${TMPDIR:-/tmp}/spec-artifact-[index].html"
+   spec_tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/spec-view.XXXXXX")"
+   view_model_path="$spec_tmp_dir/view-model.json"
+   artifact_path="$spec_tmp_dir/artifact.html"
+   echo "$spec_tmp_dir"
    ```
+
+   Run `mktemp` once and reuse the directory it printed for every write, render, and cleanup below — a second call creates a different directory. The directory is readable only by the current user and its name is not predictable, so a parallel run on the same spec index or another local user cannot reach the view-model.
 
    Its content, all in the spec's non-technical register:
    - `at_a_glance` — the feature in about five plain sentences.
    - `decisions` — every judgment call made in this spec (the things a reviewer might challenge): the decision, the choice, why, and its sources (`interview` / `code` / `web` / `kb`). Facts the user supplied in the prompt or in Steps 8 and 9 count as `interview`.
-   - `findings` — per research lane, what was discovered and what it changed in the spec (`impact`, with an `anchor` like `#r21` pointing at the requirement it shaped). A lane that did not run gets an explanatory note, not silence.
+   - `findings` — per research lane, what was discovered and what it changed in the spec (`impact`, with an `anchor` like `#r21` pointing at the requirement it shaped; a two-digit item keeps a dash, `#rN-M`, so requirement 1.12 is `#r1-12`). A lane that did not run gets an explanatory note, not silence.
    - `requirements` — per requirement (matched by its number, e.g. `"2.1"`): a one-line plain-language statement, source badges, and a short scannable name for each acceptance criterion, in order.
    - `diagram` (optional) — when the behavior is stateful or flow-heavy, a small declarative diagram: box/arrow/text items with user-language labels, following the schema in the renderer header. The renderer draws the SVG itself — it never accepts raw markup. Include a note that the criteria remain the contract.
 
@@ -219,7 +223,7 @@ The spec content is now final for this run, so render the human-facing review pa
    node ".awos/scripts/render-spec.mjs" "context/spec/[index]-[short-name]" "$view_model_path"
    ```
 
-   The script extracts all requirement prose and acceptance criteria verbatim from `functional-spec.md` — the view-model only adds the human layer on top, never replacement text. Keep the temp view-model file until the publish offer below is resolved, then delete it — it never lands in the project.
+   The script extracts all requirement prose and acceptance criteria verbatim from `functional-spec.md` — the view-model only adds the human layer on top, never replacement text. Keep the temp directory until the publish offer below is resolved, then delete it — the view-model never lands in the project.
 
 3. Offer to publish the review page as a Claude artifact — a link is easier to share with reviewers than a file. Make the offer only when both hold: the render succeeded, and the `Artifact` tool is available in your toolset (introspection — when it is absent, skip this step silently rather than mentioning an option that cannot work). Ask via `AskUserQuestion`: publish as a private artifact, or skip. Publishing sends the spec's content to an external service, so this is a consent gate, not a preference: an unanswered or dismissed question means **no** — never publish by default, and never publish in an unattended run. This deliberately inverts this command's usual unanswered-question rule; outward-facing actions default to withheld consent. If the user opts in:
 
@@ -230,10 +234,10 @@ The spec content is now final for this run, so render the human-facing review pa
 
    Publish only a fragment this run produced: if that command fails or writes no file, report that the artifact render failed and publish nothing. Otherwise publish the fragment file with the `Artifact` tool (favicon `📋`) and report the artifact URL — it starts private, and the user shares it from claude.ai when ready.
 
-4. Delete the temp files, whatever the publish decision was:
+4. Delete the temp directory, whatever the publish decision was:
 
    ```bash
-   rm -f "$view_model_path" "$artifact_path"
+   rm -rf "$spec_tmp_dir"
    ```
 
    This runs on every path — offer declined, `Artifact` tool absent, unattended run, render failed, or published. The view-model holds the spec's content; it does not belong in shared temporary storage once the run is done.

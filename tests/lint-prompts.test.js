@@ -3785,10 +3785,36 @@ test('better:implement observes through the local instance when the project has 
   assert.ok(
     /local instance \(configure-local-interaction\)/.test(step2) &&
       /their own commit before slice 1/.test(step2) &&
-      /leave the files it wrote uncommitted and add their paths to the Baseline's dirty paths/.test(
+      /`git status --porcelain --untracked-files=all` shows, leave out the Baseline's dirty paths and the spec directory's own files, and add the rest to the Baseline's dirty paths/.test(
         step2
       ),
-    'better:implement must commit the files of a proven setup by path as their own commit before slice 1, and keep a failed setup out of every slice commit by adding its paths to the Baseline dirty paths'
+    'better:implement must commit the files of a proven setup by path as their own commit before slice 1, and keep an unfinished setup out of every slice commit by adding what it wrote (untracked directories expanded) to the Baseline dirty paths'
+  );
+  assert.ok(
+    /Append `— setting up` to the `Local instance` line and save `run\.md`/.test(
+      step2
+    ) &&
+      /ends with `— setting up`/.test(step1) &&
+      /setup commit already on the branch/.test(step2),
+    'better:implement must mark the setup in run.md before the skill runs, so a resumed run closes an interrupted setup before any unit and its files never ride into the slice 1 commit'
+  );
+  assert.ok(
+    /wrote a `## Status: none` record, the new line is `none — \[the reason the record gives\]`/.test(
+      step2
+    ),
+    'better:implement must treat a `## Status: none` record from the skill as a finished setup: commit it and record `none`, so no later run offers the skill again'
+  );
+  assert.ok(
+    /\*\*I took the action — retry\*\*/.test(step2) &&
+      /the skill cannot take that action either/.test(step2) &&
+      /action is one on this machine, give it instead of the skill/.test(step7),
+    'better:implement must not send a failure the machine causes (a container runtime not running, an absent tool) to the skill: offer a retry after the user takes the action, and name the action, not the skill, in the report'
+  );
+  assert.ok(
+    /`context\/interaction\/instance info` exits zero, run `context\/interaction\/instance down` with an explicit timeout/.test(
+      step2
+    ),
+    'better:implement must stop an instance an unfinished setup left running: Step 7 stops only instances whose line starts with `up`'
   );
   assert.ok(
     step3.includes('<local_instance>') &&

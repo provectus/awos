@@ -2113,7 +2113,7 @@ test(`plugin.json version matches the awos marketplace entry and equals ${EXPECT
 // The better plugin has its own independent version line. Its discipline
 // is three files moving together: its plugin.json, its marketplace.json entry,
 // and this pinned literal.
-const EXPECTED_BETTER_PLUGIN_VERSION = '0.7.0';
+const EXPECTED_BETTER_PLUGIN_VERSION = '0.8.0';
 
 test(`better plugin.json version matches its marketplace entry and equals ${EXPECTED_BETTER_PLUGIN_VERSION}`, () => {
   const pluginManifest = JSON.parse(
@@ -3719,6 +3719,82 @@ test('better:implement delegates by path and verbatim, never a re-authored brief
   assert.ok(
     /do not write or edit code/i.test(body),
     'better:implement must keep the orchestrator out of the code — every change is made by a delegated subagent'
+  );
+});
+
+test('better:implement observes through the local instance when the project has one', () => {
+  // /better:configure-local-interaction writes context/interaction/instance
+  // and its record. When both exist, the run starts the application through
+  // the script, takes URLs from its JSON, resets before data-dependent
+  // criteria, turns recorded limits into [?], passes the same rule to
+  // subagents, and stops only the instance it started. It never writes the
+  // files itself: the orchestrator does not edit configuration. An instance
+  // that was already running may hold someone's data, so the run resets it
+  // only when the user allows it in the pre-run question; unanswered or
+  // unattended, it leaves the data alone.
+  const body = readUtf8(betterImplementPath);
+  const interaction = body.split(/# INTERACTION/)[1].split(/# PROCESS/)[0];
+  const step1 = body.split(/### Step 1/)[1].split(/### Step 2/)[0];
+  const step2 = body.split(/### Step 2/)[1].split(/### Step 3/)[0];
+  const step3 = body.split(/### Step 3/)[1].split(/### Step 4/)[0];
+  const step4 = body.split(/### Step 4/)[1].split(/### Step 5/)[0];
+  const step5 = body.split(/### Step 5/)[1].split(/### Step 6/)[0];
+  const step7 = body.split(/### Step 7/)[1];
+  assert.ok(
+    step1.includes('`context/interaction/interaction.md`') &&
+      step1.includes('## Status: configured') &&
+      step1.includes('`context/interaction/instance`'),
+    'better:implement Step 1 must detect the local instance by its record (`## Status: configured`) and its script'
+  );
+  assert.ok(
+    /Local instance: `context\/interaction\/instance`/.test(body),
+    'better:implement run.md Baseline template must carry a `Local instance:` line'
+  );
+  assert.ok(
+    /never writes or amends those files itself/.test(step1),
+    'better:implement must not write the instance files itself — the orchestrator does not edit configuration'
+  );
+  assert.ok(
+    step3.includes('<local_instance>') &&
+      step3.includes('context/interaction/instance up') &&
+      /do not run `down`/.test(step3),
+    'better:implement Step 3 must pass a <local_instance> block telling subagents to start the app only through `instance up` and never run `down`'
+  );
+  assert.ok(
+    step4.includes('context/interaction/instance reset') &&
+      step4.includes('## Limits'),
+    'better:implement Step 4 must reset before a data-dependent criterion and mark recorded limits `[?]`'
+  );
+  assert.ok(
+    step2.includes('already running before the run') &&
+      /\*\*Leave its data alone\*\* \(the default when unanswered\)/.test(
+        step2
+      ) &&
+      step2.includes('— no reset'),
+    'better:implement Step 2 must ask before resetting an instance that was already running, default to leaving its data alone, and record the answer as `— reset allowed` / `— no reset`'
+  );
+  assert.ok(
+    /instance that was already running falls back to leaving its data alone/.test(
+      interaction
+    ),
+    'better:implement INTERACTION must state the unattended default for the already-running instance: leave its data alone'
+  );
+  assert.ok(
+    /says `no reset`/.test(step3) && /never run `reset`/.test(step4),
+    'better:implement must not reset an already-running instance the user did not allow — neither in the subagent brief (Step 3) nor in the orchestrator check (Step 4)'
+  );
+  assert.ok(
+    /`## Limits` or as a stub's `Limit` gets no verification unit/.test(step5),
+    'better:implement Step 5 must keep a criterion that needs a recorded limit `[?]` without a verification unit — no check on this machine can reach it'
+  );
+  assert.ok(
+    step7.includes('context/interaction/instance down') &&
+      /already running before the run is left up/.test(step7),
+    'better:implement Step 7 must stop the instance the run started and leave one that was already running'
+  );
+  assert.ok(
+    step7.includes('/better:configure-local-interaction'),
+    'better:implement report must name /better:configure-local-interaction when the project has no instance'
   );
 });
 

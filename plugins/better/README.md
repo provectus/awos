@@ -34,6 +34,8 @@ Run it on a spec that has both `functional-spec.md` and `technical-consideration
 
 8. **Every finished slice is a commit.** Before anything runs the command records a baseline — the branch, the dirty paths, the tests already failing — and branches off the default branch to `awos/<spec directory>`. When a slice's last unit is done it stages the run's own changes by path, never the baseline's dirty paths, and commits them in the repository's own message convention, writing the SHA under the slice in `run.md`. A blocked run lists what it left uncommitted. Outside a git repository the step is skipped and the report says so.
 
+9. **A local instance when the project has one.** When `/better:configure-local-interaction` has set the project up, the run starts the application through `context/interaction/instance`, takes every URL and sign-in from the JSON it prints, runs `reset` before each criterion that depends on data, and marks `[?]` what `interaction.md` lists as a limit, without a verification unit. Subagents get the same instruction in their brief. The run stops the instance it started at the end and leaves one that was already running; it resets such an instance only when you allow it in the question it asks before the first unit. Without the files the run observes as before and names the skill in its report.
+
 The orchestrator never edits code, configuration or schemas itself; every change is made by a subagent it delegates to. The one change it makes to the repository is the commit of a finished slice.
 
 ## Outputs
@@ -82,7 +84,7 @@ Two things to know when working in worktrees:
 - Commit the generated files to the default branch. A worktree holds only tracked files, and the worktrees Claude Code creates for subagents branch from the default branch unless `worktree.baseRef` is `"head"`.
 - Do not list `context/interaction/.state/` in `.worktreeinclude`. It holds one instance's port and data, and a new worktree has to start with its own.
 
-Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, the instance's secret store is checked against the record and against the names the application asked for, `up` is run once with its port held busy to confirm it moves to another, and once with a stand-in orphan to confirm it is removed. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet. The instance itself always runs on the local machine.
+Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, the instance's secret store is checked against the record and against the names the application asked for, `up` is run once with its port held busy to confirm it moves to another, and once with a stand-in orphan to confirm it is removed. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. `/better:implement` uses the script when the files exist. The instance itself always runs on the local machine.
 
 ## Plugin structure
 

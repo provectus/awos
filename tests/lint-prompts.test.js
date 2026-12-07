@@ -3753,8 +3753,42 @@ test('better:implement observes through the local instance when the project has 
     'better:implement run.md Baseline template must carry a `Local instance:` line'
   );
   assert.ok(
-    /never writes or amends those files itself/.test(step1),
-    'better:implement must not write the instance files itself — the orchestrator does not edit configuration'
+    /the orchestrator never writes or amends them itself/.test(step1),
+    'better:implement orchestrator must not write the instance files itself — only the skill does, in a subagent'
+  );
+  assert.ok(
+    /`Local instance` line is `not set up` or `failed`/.test(step2) &&
+      /\*\*Set it up now\*\*/.test(step2) &&
+      /\*\*Fix it through the skill\*\*/.test(step2) &&
+      /\*\*Run without an instance\*\* \(the default when unanswered/.test(
+        step2
+      ),
+    'better:implement Step 2 must offer to set up (or fix) the local instance through the skill when it is not set up or `up` failed, defaulting to running without one'
+  );
+  assert.ok(
+    /offer to set up or fix a local instance falls back to running without one/.test(
+      interaction
+    ),
+    'better:implement INTERACTION must state the unattended default for the setup offer: run without an instance'
+  );
+  assert.ok(
+    /`subagent_type="general-purpose"`, `description="Configure local instance"`/.test(
+      step2
+    ) &&
+      /Invoke the `better:configure-local-interaction` skill with the `Skill` tool/.test(
+        step2
+      ) &&
+      /return the question and its options word for word/.test(step2) &&
+      /continue the same subagent with `SendMessage`/.test(step2),
+    "better:implement must run the skill in a subagent (the orchestrator edits nothing) and relay the skill's questions: the subagent returns them, the orchestrator asks, and `SendMessage` carries the answer back"
+  );
+  assert.ok(
+    /local instance \(configure-local-interaction\)/.test(step2) &&
+      /their own commit before slice 1/.test(step2) &&
+      /leave the files it wrote uncommitted and add their paths to the Baseline's dirty paths/.test(
+        step2
+      ),
+    'better:implement must commit the files of a proven setup by path as their own commit before slice 1, and keep a failed setup out of every slice commit by adding its paths to the Baseline dirty paths'
   );
   assert.ok(
     step3.includes('<local_instance>') &&

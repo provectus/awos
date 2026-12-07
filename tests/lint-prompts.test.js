@@ -3726,7 +3726,9 @@ test('better:implement observes through the local instance when the project has 
   // /better:configure-local-interaction writes context/interaction/instance
   // and its record. When both exist, the run starts the application through
   // the script, takes URLs from its JSON, resets before data-dependent
-  // criteria, turns recorded limits into [?], passes the same rule to
+  // criteria, writes data no UI or API can create through the data surface
+  // (named in the evidence), turns a criterion whose behaviour is a recorded
+  // limit into [?], passes the same rule to
   // subagents, and stops only the instance it started. It never writes the
   // files itself: the orchestrator does not edit configuration. An instance
   // that was already running may hold someone's data, so the run resets it
@@ -3784,8 +3786,24 @@ test('better:implement observes through the local instance when the project has 
     'better:implement must not reset an already-running instance the user did not allow — neither in the subagent brief (Step 3) nor in the orchestrator check (Step 4)'
   );
   assert.ok(
-    /`## Limits` or as a stub's `Limit` gets no verification unit/.test(step5),
-    'better:implement Step 5 must keep a criterion that needs a recorded limit `[?]` without a verification unit — no check on this machine can reach it'
+    /its behaviour is itself what a dependency listed under `## Limits` or as a stub's `Limit` does gets no verification unit/.test(
+      step5
+    ),
+    'better:implement Step 5 must skip the verification unit only for a criterion whose behaviour is what a limited dependency does — not for one that only needs the data such a dependency would leave behind'
+  );
+  assert.ok(
+    /write it through the data surface after a `reset` and name the write in the evidence/.test(
+      step4
+    ) &&
+      /never for the write/.test(step4) &&
+      /`no reset`, write nothing through the data surface/.test(step4),
+    'better:implement Step 4 must let the run write data no UI or API can create through the data surface — after a reset, named in the evidence, never on an instance marked `no reset` — and keep `[x]` for what the application does with that data, not for the write'
+  );
+  assert.ok(
+    /write it through the data surface after a `reset`, name the write in your report/.test(
+      step3
+    ),
+    'better:implement <local_instance> block must give subagents the same data-surface rule as Step 4'
   );
   assert.ok(
     step7.includes('context/interaction/instance down') &&

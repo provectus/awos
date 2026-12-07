@@ -3299,8 +3299,12 @@ test('hire.md asks the registry for recommendations, on consent, and remembers d
       'must report each recommendation outcome so the registry can tell useful entries from noise',
     ],
     [
-      /If a gate gets no answer[^\n]*first run Step 5\.7 for them, so the registry gets `not_answered`/,
-      'must still run Step 5.7 when a gate gets no answer — that path jumps to Step 6, and without this the `not_answered` outcome is never reported in the one case it exists for',
+      /The one exception is a selected recommendation whose install failed: no outcome fits it, so do not report it/,
+      'must state the failed install as the one exception to "one report per result" — the registry has no outcome for a failed install',
+    ],
+    [
+      /If a gate gets no answer[^\n]*Step 5 still runs for what the other gate approved, and Step 5\.7 runs once for all Step 4\.5 results, so the registry gets `not_answered`/,
+      'must still run Step 5 for the answered gate and Step 5.7 once for all recommendations when a gate gets no answer — otherwise the answered gate is never installed and `not_answered` is never reported in the one case it exists for',
     ],
     [
       /## Declined Recommendations\n\n\(one bullet per registry recommendation the user declined\)/,

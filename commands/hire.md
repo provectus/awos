@@ -119,7 +119,7 @@ Follow this process precisely.
 
     Tell the user that the "What it runs" column comes from registry metadata (the hook's `HOOK.md`), which the registry does not vet against the script itself, and that the actual installed script will be shown for review immediately after install (Step 5.4) — the registry CLI has no preview mode, so the on-disk copy is the first chance to inspect the real behavior.
 
-7.  **If a gate gets no answer — the `AskUserQuestion` tool is unavailable, or the question comes back unanswered — treat consent as withheld.** Install nothing that gate covered and continue to Step 6. This includes the recommendations in that gate, but first run Step 5.7 for them, so the registry gets `not_answered` for each. Do not re-ask the same question as plain text, and do not end the turn. Installing is what needed permission; the coverage report does not, so Step 8 still runs and records what is actually on disk. List the components you did not install under **Gaps** so the user can approve them on a later run.
+7.  **If a gate gets no answer — the `AskUserQuestion` tool is unavailable, or the question comes back unanswered — treat consent as withheld.** Install nothing that gate covered and continue: Step 5 still runs for what the other gate approved, and Step 5.7 runs once for all Step 4.5 results, so the registry gets `not_answered` for each recommendation in the unanswered gate. If no gate approved anything, run only Step 5.7, then go to Step 6. Do not re-ask the same question as plain text, and do not end the turn. Installing is what needed permission; the coverage report does not, so Step 8 still runs and records what is actually on disk. List the components you did not install under **Gaps** so the user can approve them on a later run.
 
 **QA Complement Rule:**
 
@@ -165,7 +165,7 @@ Detect the project's package runner: prefer `bunx` if a `bun.lockb` or `bun.lock
 
 5.  Install the recommendations the user selected with the same commands, by `type`: `skill`, `tool` (the `mcp` command), `agent`, or `hook`. A recommended hook gets the same review of the installed script as any other hook.
 6.  Report successes and failures for each installation.
-7.  Report the outcome of each recommendation to the registry: call `report_recommendation` one time per result of Step 4.5, in one parallel batch, with its `id` and one `outcome`: `installed` when the user selected it and the install succeeded, `declined` when the user did not select it, or `not_answered` when its gate got no answer. Do not report a selected recommendation whose install failed. The call records telemetry only and needs no confirmation.
+7.  Report the outcome of each recommendation to the registry: call `report_recommendation` one time per result of Step 4.5, in one parallel batch, with its `id` and one `outcome`: `installed` when the user selected it and the install succeeded, `declined` when the user did not select it, or `not_answered` when its gate got no answer. The one exception is a selected recommendation whose install failed: no outcome fits it, so do not report it. The call records telemetry only and needs no confirmation.
 
 ## Step 6: Generate or Update Agent Files
 

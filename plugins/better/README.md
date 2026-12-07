@@ -56,13 +56,24 @@ Gives agents a way to run the project and poke it. It needs no AWOS core install
 
 It reads how the repository says it runs, then writes and proves:
 
-| File                                 | Contract                                                                                                                                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `context/interaction/instance`       | A script with four verbs. `up` starts an instance that belongs to the current checkout and prints JSON with its URL, sign-in and commands; `reset` returns its data to the same known state every time; `info`; `down`.  |
-| `context/interaction/interaction.md` | The record: which surfaces exist (web UI, API, data store, logs), what each is for, how the tests run, and what cannot be reached locally. It holds no port, URL or absolute path — those come from the script's output. |
-| `CLAUDE.md`                          | One section, "Running the project locally", pointing at the two files above, so any session in the repository knows how to start the project.                                                                            |
+| File                                 | Contract                                                                                                                                                                                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context/interaction/instance`       | A script with four verbs. `up` starts an instance that belongs to the current checkout and prints JSON with its URL, sign-in and commands; `reset` returns its data to the same known state every time; `info`; `down`.                                                |
+| `context/interaction/interaction.md` | The record: which surfaces exist (web UI, API, data store, logs), what each is for, what the project depends on and in what form, how the tests run, and what cannot be reached locally. It holds no port, URL or absolute path — those come from the script's output. |
+| `CLAUDE.md`                          | One section, "Running the project locally", pointing at the two files above, so any session in the repository knows how to start the project.                                                                                                                          |
 
 The instance is named after the checkout's path, picks a free port when it starts, and keeps its own data, so every git worktree gets a separate instance and two agents working in two worktrees never share a port or a database. Downloaded images and installed packages are shared between instances.
+
+The aim is an instance that works as fully as it can be made to. The skill reads the project's configuration to find what it depends on and gives each dependency the first form that works:
+
+1. **Run for the instance** — the same engine in a container, or an emulator of a managed service. Everything the project writes to takes this form, so no two worktrees share data.
+2. **A real non-production instance** — for a service that cannot be run locally. The user chooses the environment; on an AWS project the skill looks for candidates with the AWS CLI, read-only. A service on a private network is reached through a tunnel the instance opens on its own port, one per worktree.
+3. **A stub** — for a service that cannot be reached, one the user did not choose to use for real, or one billed per call that the user chose not to pay for. A stub is made when the application can be told where the service is and something shows what the service answers. It refuses requests it has no answer for and logs the ones it received. A project with many such services gets one stub server and one answers file per service.
+4. **Recorded as a limit** — only when no stub can be made, with the reason: the address is fixed in code, or nothing shows what the service answers.
+
+The user decides which real services the instance may use, and, per service, whether one billed per call is used for real. Every dependency found ends in the record in one of these forms, and the report lists them all in one table. A limit is a fact about the project: something the machine is short of, such as memory for one more container, is reported with the action that clears it and is not written into the record.
+
+The instance's processes get an environment the script assembles: the developer's shell and `.env` are not inherited, apart from the credentials a chosen real service needs, which the record names. When the application fetches its credentials from a secret store, the instance has a store of its own: the script copies into it only the secrets of the real services the user chose, then writes generated ones for everything local or stubbed.
 
 A worktree can be deleted without `down` being run — Claude Code removes its own worktrees when a session ends — which would leave the instance running with nothing to stop it. Each instance is marked with the checkout it belongs to, and `up` first removes the instances of this project whose checkout is gone. A checkout counts as present only when its path still holds a `.git` entry, because an instance that mounts something inside the checkout can keep an empty directory there after the worktree is removed.
 
@@ -71,7 +82,7 @@ Two things to know when working in worktrees:
 - Commit the generated files to the default branch. A worktree holds only tracked files, and the worktrees Claude Code creates for subagents branch from the default branch unless `worktree.baseRef` is `"head"`.
 - Do not list `context/interaction/.state/` in `.worktreeinclude`. It holds one instance's port and data, and a new worktree has to start with its own.
 
-Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, `up` is run once with its port held busy to confirm it moves to another, and once with a stand-in orphan to confirm it is removed. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet; local targets only.
+Every line is proven by running it: each surface is exercised with the values `up` printed, `reset` is checked against a fingerprint of the data, the instance's secret store is checked against the record and against the names the application asked for, `up` is run once with its port held busy to confirm it moves to another, and once with a stand-in orphan to confirm it is removed. Run on a repository that already has the files, the skill runs the script unchanged and amends it only where a proof step fails or the project has changed. No command calls the skill or the script yet. The instance itself always runs on the local machine.
 
 ## Plugin structure
 
@@ -79,7 +90,9 @@ Every line is proven by running it: each surface is exercised with the values `u
 better/
 ├── .claude-plugin/plugin.json   # manifest (independent version line)
 ├── commands/implement.md        # /better:implement
-├── skills/configure-local-interaction/SKILL.md   # /better:configure-local-interaction
+├── skills/configure-local-interaction/
+│   ├── SKILL.md                 # /better:configure-local-interaction
+│   └── references/dependencies.md   # finding dependencies and the form each takes
 └── README.md
 ```
 

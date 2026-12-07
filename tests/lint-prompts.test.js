@@ -3806,6 +3806,34 @@ test('better:implement observes through the local instance when the project has 
     'better:implement <local_instance> block must give subagents the same data-surface rule as Step 4'
   );
   assert.ok(
+    step1.includes('## Status: none') &&
+      /none — \[the reason the record gives\]/.test(step1),
+    'better:implement Step 1 must tell a `## Status: none` record (the skill found nothing to run) from a missing record, so the report does not send the user back to the skill'
+  );
+  assert.ok(
+    /its `Prepare` command, then `Full`, each run exactly as the section writes it/.test(
+      step1
+    ) && !/run through the description's `shell` prefix/.test(step1),
+    "better:implement Step 1 must run `## Suite` as written, Prepare first — the skill's suite commands enter the runtime without the instance's environment, and the `shell` prefix would carry it"
+  );
+  assert.ok(
+    /a code change needs `reset`, run it after the unit/.test(step4) &&
+      /run `down` and then `up`/.test(step4) &&
+      /never restarted/.test(step4) &&
+      /a code change needs `reset`, run it after you change code/.test(step3),
+    'better:implement must observe a unit only once the instance runs its code: `reset` when the record says a code change needs it, a restart only of an instance the run started — in Step 4 and in the subagent brief'
+  );
+  assert.ok(
+    /stands in for a service outside the application, not for the application: an observation through it counts/.test(
+      step4
+    ) && /`requests` log/.test(step3),
+    'better:implement Step 4 must count an observation through a recorded dependency stub — it stubs a service, not the application — and point to its `requests` log'
+  );
+  assert.ok(
+    /never a dependency the JSON marks `shared`/.test(step4),
+    'better:implement must never write through the data surface into a `shared` remote dependency, whose data outlives `reset`'
+  );
+  assert.ok(
     step7.includes('context/interaction/instance down') &&
       /already running before the run is left up/.test(step7),
     'better:implement Step 7 must stop the instance the run started and leave one that was already running'

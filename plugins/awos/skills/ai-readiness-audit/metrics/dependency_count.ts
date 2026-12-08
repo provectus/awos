@@ -33,6 +33,7 @@ import {
   type MetricResult,
 } from './_base.ts';
 import { PRUNE_DIRS } from './_ast.ts';
+import { parsePyprojectDeps } from '../detectors/supply_chain_security.ts';
 
 const MANIFEST_NAMES = new Set([
   'package.json',
@@ -80,33 +81,28 @@ function parsePackageJson(content: string): number {
   return deps.length + devDeps.length;
 }
 
-/** Parse pyproject.toml: count entries in [project.dependencies] or [tool.poetry.dependencies]. */
+/**
+ * Parse pyproject.toml: count PEP-621 `[project] dependencies`,
+ * `[project.optional-dependencies]` and uv `[dependency-groups]` entries
+ * (shared parser with SCS-03), plus Poetry `[tool.poetry.*dependencies]`
+ * tables. Poetry's `python = "…"` entry is an interpreter constraint, not a
+ * dependency, and is not counted.
+ */
 function parsePyprojectToml(content: string): number {
-  // Simple line-based parse: look for dependency list items.
-  // [project.dependencies] entries look like: "requests>=2.0"
-  // [tool.poetry.dependencies] entries look like: requests = "^2.0"
-  const lines = content.split('\n');
-  let inDepsSection = false;
-  let count = 0;
-  for (const line of lines) {
+  let count = parsePyprojectDeps(content).length;
+  let inPoetrySection = false;
+  for (const line of content.split('\n')) {
     const trimmed = line.trim();
     if (trimmed.startsWith('[')) {
-      inDepsSection =
-        trimmed === '[project.dependencies]' ||
+      inPoetrySection =
         trimmed === '[tool.poetry.dependencies]' ||
         trimmed === '[tool.poetry.dev-dependencies]' ||
-        trimmed === '[project.optional-dependencies]';
+        /^\[tool\.poetry\.group\.[^.\]]+\.dependencies\]$/.test(trimmed);
       continue;
     }
-    if (!inDepsSection) continue;
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    // Array items in [project.dependencies] are quoted strings
-    if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
-      count++;
-    } else if (trimmed.includes('=') && !trimmed.startsWith('[')) {
-      // key = "value" in poetry format
-      count++;
-    }
+    if (!inPoetrySection || !trimmed || trimmed.startsWith('#')) continue;
+    const key = trimmed.split('=')[0].trim();
+    if (trimmed.includes('=') && key && key !== 'python') count++;
   }
   return count;
 }

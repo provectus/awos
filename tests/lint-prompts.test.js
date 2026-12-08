@@ -2580,8 +2580,16 @@ test('commands/spec.md keeps the research-backed spec contracts (fan-out, unatte
       'the scope boundary must be drafted and marked rather than asked — Step 7 runs before the spec file exists',
     ],
     [
-      'view_model_path="${TMPDIR:-/tmp}/spec-view-[index].json"',
-      'the temp paths must be resolved once with a TMPDIR fallback and reused — re-interpolating a bare $TMPDIR per step lets the file written and the file rendered diverge, and makes the cleanup rm a path that was never created',
+      'spec_tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/spec-view.XXXXXX")"',
+      "the temp files must live in one mktemp -d directory per run, with a TMPDIR fallback — a predictable name in shared temp storage can be pre-created by another local user, and two runs on the same spec index overwrite and delete each other's file",
+    ],
+    [
+      'rm -rf "$spec_tmp_dir"',
+      'the cleanup must remove the per-run temp directory itself — the view-model holds the spec content and must not outlive the run',
+    ],
+    [
+      '`#rN-M`',
+      'the anchor guidance must name the two-digit form — the renderer gives requirement 1.12 the id r1-12, so an anchor written as #r112 would point at 11.2 or at nothing',
     ],
     [
       'MANUAL SOURCES ONLY',

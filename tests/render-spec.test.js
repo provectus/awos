@@ -758,3 +758,50 @@ test('renderer styles the findings tab buttons with a valid font declaration', (
     'the tab buttons must inherit the page font and set weight 600, size 14px and line-height 1.4 as separate valid declarations'
   );
 });
+
+test('renderer shows a checkbox written under the Scope heading — the status bar counts it', () => {
+  const md = FLAT_LOSSLESS_MD.replace(
+    'SCOPE-LEADIN text before subsections.',
+    'SCOPE-LEADIN text before subsections.\n\n- [x] SCOPE-CRITERION agreed with the owner'
+  );
+  const { html } = renderInTemp(undefined, { md });
+  assert.ok(
+    html.includes('2 of 3 criteria verified'),
+    'the status bar counts the Scope-level checkbox together with the two requirement criteria'
+  );
+  assert.ok(
+    html.includes('SCOPE-CRITERION agreed with the owner'),
+    'a counted criterion must also be shown — the page must never count criteria it does not show'
+  );
+  assert.ok(
+    html.indexOf('id="scope"') < html.indexOf('SCOPE-CRITERION') &&
+      html.indexOf('SCOPE-CRITERION') < html.indexOf('<div class="cols">'),
+    'the Scope-level checkbox must sit between the Scope heading and the in/out columns'
+  );
+});
+
+test('renderer labels a source badge from its own table only — an inherited property name is not a known source', () => {
+  const vm = {
+    decisions: [
+      {
+        decision: 'D',
+        choice: 'C',
+        sources: ['constructor', '__proto__', 'web'],
+      },
+    ],
+  };
+  const { html } = renderInTemp(vm);
+  assert.ok(
+    !html.includes('[native code]') && !html.includes('[object Object]'),
+    'a source named constructor or __proto__ must not print an inherited Object property as its label'
+  );
+  assert.ok(
+    html.includes('<span class="src kb">constructor</span>') &&
+      html.includes('<span class="src kb">__proto__</span>'),
+    'an unknown source name renders as its own escaped text with the fallback badge class'
+  );
+  assert.ok(
+    html.includes('<span class="src web">Web</span>'),
+    'a known source keeps its label and class'
+  );
+});

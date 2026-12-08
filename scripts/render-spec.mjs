@@ -82,8 +82,11 @@ function inline(s) {
 
 function badge(src) {
   const key = String(src).toLowerCase();
-  const label = SOURCE_LABELS[key] || esc(src);
-  const cls = SOURCE_LABELS[key] ? key : 'kb';
+  // Own keys only: "constructor" or "__proto__" as a source name would
+  // otherwise find an inherited property and print it as the label.
+  const known = Object.hasOwn(SOURCE_LABELS, key);
+  const label = known ? SOURCE_LABELS[key] : esc(src);
+  const cls = known ? key : 'kb';
   return `<span class="src ${cls}">${label}</span>`;
 }
 
@@ -390,12 +393,12 @@ function renderBlocks(blocks, textTag, textClass) {
     .join('\n');
 }
 
-// Text a requirements section carries before its first requirement. It rides
-// on the first unit and renders above that card; a checkbox written there is
-// shown too, because the status bar counts it.
-function renderLead(lines) {
+// Text a section carries before its first requirement or subsection: above
+// the first requirement card, or between the Scope heading and its columns. A
+// checkbox written there is shown too, because the status bar counts it.
+function renderLead(lines, textClass = 'prose') {
   const parsed = parseBody(lines || []);
-  const parts = [renderBlocks(parsed.blocks, 'p', 'prose')];
+  const parts = [renderBlocks(parsed.blocks, 'p', textClass)];
   if (parsed.criteria.length) parts.push(renderCriteria(parsed, null));
   const html = parts.filter(Boolean).join('\n');
   return html ? `${html}\n` : '';
@@ -457,8 +460,7 @@ function renderScope(section) {
     })
     .join('\n');
   if (!cols) return renderGenericSection(section);
-  const lead = renderBlocks(parseBody(section.body).blocks, 'p', '');
-  return `<h2 id="scope">${inline(section.title)}</h2>\n${lead}\n<div class="cols">${cols}</div>`;
+  return `<h2 id="scope">${inline(section.title)}</h2>\n${renderLead(section.body, '')}<div class="cols">${cols}</div>`;
 }
 
 function renderDecisions(vm) {

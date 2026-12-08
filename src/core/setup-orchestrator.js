@@ -20,6 +20,27 @@ const {
   configureMarketplace,
 } = require('../services/marketplace-configurator');
 const { runMigrations } = require('../migrations/runner');
+const { readJsonConfig } = require('../utils/json-config');
+const path = require('path');
+const { MCP_FILE } = require('../services/mcp-configurator');
+const { SETTINGS_FILE } = require('../services/marketplace-configurator');
+
+/**
+ * Read-only check of every user-owned config file the installer will edit.
+ * Throws (with the file name and a fix hint) before any mutation happens.
+ * @param {string} workingDir
+ * @returns {Promise<void>}
+ */
+async function preflightUserConfigs(workingDir) {
+  await readJsonConfig(path.join(workingDir, MCP_FILE), {
+    label: MCP_FILE,
+    objectKey: 'mcpServers',
+  });
+  await readJsonConfig(path.join(workingDir, SETTINGS_FILE), {
+    label: SETTINGS_FILE,
+    objectKey: 'extraKnownMarketplaces',
+  });
+}
 
 /**
  * Run the setup process
@@ -60,6 +81,9 @@ async function runSetup({
     TOTAL_STEPS
   );
   log(`Working directory: ${style.dim(workingDir)}`, 'item');
+  // Validate the user-owned JSON files edited in steps 5-6 up front: a
+  // malformed file must stop the run before anything else is written.
+  await preflightUserConfigs(workingDir);
 
   // Step 2: Creating directories
   showStep(
@@ -134,4 +158,4 @@ async function runSetup({
   showSummary(statistics, { dryRun });
 }
 
-module.exports = { runSetup };
+module.exports = { runSetup, preflightUserConfigs };

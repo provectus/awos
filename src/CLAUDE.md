@@ -35,11 +35,12 @@ src/
 │   └── marketplace-configurator.js
 ├── utils/
 │   ├── fs-utils.js
+│   ├── json-config.js      # Read/validate (BOM-tolerant) + atomic write of user JSON configs
 │   ├── logger.js
 │   ├── pattern-matcher.js
 │   └── prompt.js           # readline-based overwrite prompt (Y/N + explanation)
 ├── core/
-│   └── setup-orchestrator.js # Runs setup steps in order, plumbs promptForOverwrite
+│   └── setup-orchestrator.js # Runs setup steps in order, preflights user JSON configs, plumbs promptForOverwrite
 └── index.js                 # Entry point, parses CLI args (--dry-run, --overwrite, --no-overwrite)
 ```
 

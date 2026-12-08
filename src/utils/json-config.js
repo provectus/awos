@@ -1,0 +1,87 @@
+/**
+ * JSON config helpers for the user-owned files the installer edits
+ * (.mcp.json, .claude/settings.json).
+ * Single Responsibility: read, validate and atomically write those files.
+ *
+ * These files belong to the user, so the installer must (1) find out that
+ * one is unusable BEFORE it changes anything else in the project, and
+ * (2) never leave a torn file behind if it is interrupted mid-write.
+ */
+
+const fs = require('fs');
+const fsPromises = fs.promises;
+const path = require('path');
+
+const UTF8_BOM = '\uFEFF';
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Read and validate a JSON object config file.
+ * A UTF-8 byte-order mark (written by some Windows editors) is tolerated.
+ *
+ * @param {string} filePath - Absolute path of the file.
+ * @param {Object} options
+ * @param {string} options.label - Project-relative name used in messages.
+ * @param {string} [options.objectKey] - Top-level key that, when present,
+ *   must hold an object (the installer adds an entry under it).
+ * @returns {Promise<{exists: boolean, data: Object}>}
+ * @throws {Error} When the file is not valid JSON or has the wrong shape.
+ */
+async function readJsonConfig(filePath, { label, objectKey } = {}) {
+  let content;
+  try {
+    content = await fsPromises.readFile(filePath, 'utf-8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return { exists: false, data: {} };
+    throw error;
+  }
+  if (content.startsWith(UTF8_BOM)) content = content.slice(1);
+
+  let data;
+  try {
+    data = JSON.parse(content);
+  } catch (error) {
+    throw new Error(
+      `Invalid JSON in ${label}: ${error.message}. Fix or remove the file, then re-run the installer — nothing has been changed.`
+    );
+  }
+  if (!isPlainObject(data)) {
+    throw new Error(
+      `Invalid ${label}: expected a JSON object at the top level. Fix the file, then re-run the installer — nothing has been changed.`
+    );
+  }
+  if (objectKey && data[objectKey] != null && !isPlainObject(data[objectKey])) {
+    throw new Error(
+      `Invalid ${label}: "${objectKey}" must be an object. Fix the file, then re-run the installer — nothing has been changed.`
+    );
+  }
+  return { exists: true, data };
+}
+
+/**
+ * Write a JSON object atomically (temp file + same-directory rename), so an
+ * interrupted run can never leave a half-written user config behind.
+ * @param {string} filePath - Absolute path of the file.
+ * @param {Object} data - JSON-serialisable object.
+ * @returns {Promise<void>}
+ */
+async function writeJsonConfigAtomic(filePath, data) {
+  await fsPromises.mkdir(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.awos-tmp`;
+  try {
+    await fsPromises.writeFile(
+      tmpPath,
+      JSON.stringify(data, null, 2) + '\n',
+      'utf-8'
+    );
+    await fsPromises.rename(tmpPath, filePath);
+  } catch (error) {
+    await fsPromises.rm(tmpPath, { force: true });
+    throw error;
+  }
+}
+
+module.exports = { readJsonConfig, writeJsonConfigAtomic };

@@ -36,8 +36,22 @@ async function readJsonConfig(filePath, { label, objectKey } = {}) {
   try {
     content = await fsPromises.readFile(filePath, 'utf-8');
   } catch (error) {
-    if (error.code === 'ENOENT') return { exists: false, data: {} };
-    throw error;
+    if (error.code !== 'ENOENT') throw error;
+    const entry = await fsPromises.lstat(filePath).catch((statError) => {
+      if (statError.code !== 'ENOENT') throw statError;
+    });
+    if (entry?.isSymbolicLink()) {
+      try {
+        await resolveConfigTarget(filePath);
+      } catch (targetError) {
+        if (targetError.code !== 'ENOENT') throw targetError;
+        throw new Error(
+          `Invalid ${label ?? filePath}: symbolic link target directory does not exist. Create it or fix the link, then re-run the installer — nothing has been changed.`,
+          { cause: targetError }
+        );
+      }
+    }
+    return { exists: false, data: {} };
   }
   if (content.startsWith(UTF8_BOM)) content = content.slice(1);
 
@@ -102,7 +116,7 @@ async function resolveConfigTarget(filePath) {
     try {
       info = await fsPromises.lstat(target);
     } catch (error) {
-      if (error.code === 'ENOENT') return { target, mode: 0o600 };
+      if (error.code === 'ENOENT') return { target, mode: 0o666 & ~process.umask() };
       throw error;
     }
     if (!info.isSymbolicLink()) return { target, mode: info.mode & 0o777 };

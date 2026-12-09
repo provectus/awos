@@ -133,7 +133,7 @@ test('writeJsonConfigAtomic: initializes a missing symlink target', {
   await writeJsonConfigAtomic(link, { a: 1 });
 
   assert.equal(await fsPromises.readlink(link), 'shared.json', 'initialization must retain the config symlink');
-  assert.equal((await fsPromises.stat(target)).mode & 0o777, 0o600, 'new config targets must start private');
+  assert.equal((await fsPromises.stat(target)).mode & 0o777, 0o666 & ~process.umask(), 'new configs must follow the process umask');
 });
 
 test('configurators keep a BOM-prefixed file working and drop the BOM on write', async () => {
@@ -180,4 +180,18 @@ test('runSetup: malformed .mcp.json aborts before any file is written', async ()
     /Invalid JSON in \.mcp\.json/
   );
   assert.deepEqual(await fsPromises.readdir(dir), ['.mcp.json']);
+});
+
+test('runSetup: a config symlink with a missing target directory aborts before setup writes', {
+  skip: process.platform === 'win32',
+}, async () => {
+  const dir = await freshTemp();
+  const file = path.join(dir, '.mcp.json');
+  await fsPromises.symlink('missing-dir/config.json', file);
+  await assert.rejects(
+    silenced(() => runSetup({ workingDir: dir, packageRoot: repoRoot })),
+    /Invalid \.mcp\.json:.*target directory.*nothing has been changed/,
+    'preflight must tell the user how to repair the dangling configuration link'
+  );
+  assert.deepEqual(await fsPromises.readdir(dir), ['.mcp.json'], 'preflight must leave the project untouched');
 });

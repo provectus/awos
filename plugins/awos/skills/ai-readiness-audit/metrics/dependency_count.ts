@@ -8,7 +8,7 @@
  *
  * Supported manifests:
  *   package.json         → dependencies + devDependencies
- *   pyproject.toml       → [project.dependencies] + [tool.poetry.dependencies]
+ *   pyproject.toml       → project dependencies, extras, and dependency groups
  *   go.mod               → require() lines (direct, non-indirect)
  *   Cargo.toml           → [dependencies] + [dev-dependencies]
  *   requirements.txt     → non-blank, non-comment lines
@@ -33,7 +33,7 @@ import {
   type MetricResult,
 } from './_base.ts';
 import { PRUNE_DIRS } from './_ast.ts';
-import { parsePyprojectDeps } from '../detectors/supply_chain_security.ts';
+import { parse } from 'smol-toml';
 
 const MANIFEST_NAMES = new Set([
   'package.json',
@@ -81,30 +81,55 @@ function parsePackageJson(content: string): number {
   return deps.length + devDeps.length;
 }
 
-/**
- * Parse pyproject.toml: count PEP-621 `[project] dependencies`,
- * `[project.optional-dependencies]` and uv `[dependency-groups]` entries
- * (shared parser with SCS-03), plus Poetry `[tool.poetry.*dependencies]`
- * tables. Poetry's `python = "…"` entry is an interpreter constraint, not a
- * dependency, and is not counted.
- */
+function asTable(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function countRequirements(value: unknown): number {
+  return Array.isArray(value)
+    ? value.filter((entry) => typeof entry === 'string').length
+    : 0;
+}
+
+function countRequirementGroups(value: unknown): number {
+  return Object.values(asTable(value)).reduce<number>(
+    (count, group) => count + countRequirements(group),
+    0
+  );
+}
+
+function countPoetryDependencies(value: unknown): number {
+  return Object.keys(asTable(value)).filter((name) => name !== 'python').length;
+}
+
+/** Count declared requirements, excluding group references and resolution constraints. */
 function parsePyprojectToml(content: string): number {
-  let count = parsePyprojectDeps(content).length;
-  let inPoetrySection = false;
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) {
-      inPoetrySection =
-        trimmed === '[tool.poetry.dependencies]' ||
-        trimmed === '[tool.poetry.dev-dependencies]' ||
-        /^\[tool\.poetry\.group\.[^.\]]+\.dependencies\]$/.test(trimmed);
-      continue;
-    }
-    if (!inPoetrySection || !trimmed || trimmed.startsWith('#')) continue;
-    const key = trimmed.split('=')[0].trim();
-    if (trimmed.includes('=') && key && key !== 'python') count++;
+  let manifest: Record<string, unknown>;
+  try {
+    manifest = parse(content);
+  } catch {
+    return 0;
   }
-  return count;
+
+  const project = asTable(manifest.project);
+  const tools = asTable(manifest.tool);
+  const uv = asTable(tools.uv);
+  const poetry = asTable(tools.poetry);
+  const poetryGroups = Object.values(asTable(poetry.group)).reduce<number>(
+    (count, group) => count + countPoetryDependencies(asTable(group).dependencies),
+    0
+  );
+
+  return countRequirements(project.dependencies)
+    + countRequirementGroups(project['optional-dependencies'])
+    + countRequirementGroups(manifest['dependency-groups'])
+    + countRequirements(uv['dev-dependencies'])
+    + countRequirementGroups(uv['optional-dependencies'])
+    + countPoetryDependencies(poetry.dependencies)
+    + countPoetryDependencies(poetry['dev-dependencies'])
+    + poetryGroups;
 }
 
 /** Parse go.mod: count require() entries that are not indirect. */

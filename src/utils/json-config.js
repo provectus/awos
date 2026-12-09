@@ -11,6 +11,7 @@
 const fs = require('fs');
 const fsPromises = fs.promises;
 const path = require('path');
+const { randomUUID } = require('node:crypto');
 
 const UTF8_BOM = '\uFEFF';
 
@@ -63,24 +64,50 @@ async function readJsonConfig(filePath, { label, objectKey } = {}) {
 
 /**
  * Write a JSON object atomically (temp file + same-directory rename), so an
- * interrupted run can never leave a half-written user config behind.
+ * interrupted run can never leave a half-written user config behind. For a
+ * symlinked config, replace the target file and preserve the symlink.
  * @param {string} filePath - Absolute path of the file.
  * @param {Object} data - JSON-serialisable object.
  * @returns {Promise<void>}
  */
 async function writeJsonConfigAtomic(filePath, data) {
   await fsPromises.mkdir(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.awos-tmp`;
+  const { target, mode } = await resolveConfigTarget(filePath);
+  const tmpPath = path.join(path.dirname(target), `.awos-${randomUUID()}.tmp`);
+  const file = await fsPromises.open(tmpPath, 'wx', 0o600);
   try {
-    await fsPromises.writeFile(
-      tmpPath,
-      JSON.stringify(data, null, 2) + '\n',
-      'utf-8'
-    );
-    await fsPromises.rename(tmpPath, filePath);
-  } catch (error) {
+    try {
+      await file.writeFile(JSON.stringify(data, null, 2) + '\n', 'utf-8');
+      await file.chmod(mode);
+    } finally {
+      await file.close();
+    }
+    await fsPromises.rename(tmpPath, target);
+  } finally {
     await fsPromises.rm(tmpPath, { force: true });
-    throw error;
+  }
+}
+
+async function resolveConfigTarget(filePath) {
+  const seen = new Set();
+  let target = filePath;
+  while (true) {
+    const directory = await fsPromises.realpath(path.dirname(target));
+    target = path.join(directory, path.basename(target));
+    if (seen.has(target)) {
+      throw new Error(`Cannot write config through a symbolic link cycle: ${filePath}`);
+    }
+    seen.add(target);
+    let info;
+    try {
+      info = await fsPromises.lstat(target);
+    } catch (error) {
+      if (error.code === 'ENOENT') return { target, mode: 0o600 };
+      throw error;
+    }
+    if (!info.isSymbolicLink()) return { target, mode: info.mode & 0o777 };
+    const link = await fsPromises.readlink(target);
+    target = path.isAbsolute(link) ? link : `${directory}${path.sep}${link}`;
   }
 }
 

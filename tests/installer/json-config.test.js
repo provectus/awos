@@ -92,8 +92,48 @@ test('writeJsonConfigAtomic: removes the temp file when the rename fails', async
   const dir = await freshTemp();
   const target = path.join(dir, 'is-a-dir');
   await fsPromises.mkdir(path.join(target, 'child'), { recursive: true });
-  await assert.rejects(writeJsonConfigAtomic(target, { a: 1 }));
-  assert.equal(fs.existsSync(`${target}.awos-tmp`), false);
+  await assert.rejects(writeJsonConfigAtomic(target, { a: 1 }), 'a directory cannot be replaced by JSON');
+  assert.deepEqual(await fsPromises.readdir(dir), ['is-a-dir'], 'a failed write must remove its temporary file');
+});
+
+test('writeJsonConfigAtomic: preserves the permissions of an existing config', {
+  skip: process.platform === 'win32',
+}, async () => {
+  const dir = await freshTemp();
+  const target = path.join(dir, 'settings.json');
+  await fsPromises.writeFile(target, '{}', { mode: 0o600 });
+  await writeJsonConfigAtomic(target, { a: 1 });
+  assert.equal((await fsPromises.stat(target)).mode & 0o777, 0o600, 'an update must preserve a private config mode');
+});
+
+test('writeJsonConfigAtomic: updates the target of a relative config symlink', {
+  skip: process.platform === 'win32',
+}, async () => {
+  const dir = await freshTemp();
+  const target = path.join(dir, 'shared.json');
+  const link = path.join(dir, 'settings.json');
+  await fsPromises.writeFile(target, '{}', { mode: 0o600 });
+  await fsPromises.symlink('shared.json', link);
+
+  await writeJsonConfigAtomic(link, { a: 1 });
+
+  assert.equal(await fsPromises.readlink(link), 'shared.json', 'an update must retain the relative symlink');
+  assert.deepEqual(JSON.parse(await fsPromises.readFile(target, 'utf8')), { a: 1 }, 'the linked config must receive the update');
+  assert.equal((await fsPromises.stat(target)).mode & 0o777, 0o600, 'the linked config must retain its mode');
+});
+
+test('writeJsonConfigAtomic: initializes a missing symlink target', {
+  skip: process.platform === 'win32',
+}, async () => {
+  const dir = await freshTemp();
+  const target = path.join(dir, 'shared.json');
+  const link = path.join(dir, 'settings.json');
+  await fsPromises.symlink('shared.json', link);
+
+  await writeJsonConfigAtomic(link, { a: 1 });
+
+  assert.equal(await fsPromises.readlink(link), 'shared.json', 'initialization must retain the config symlink');
+  assert.equal((await fsPromises.stat(target)).mode & 0o777, 0o600, 'new config targets must start private');
 });
 
 test('configurators keep a BOM-prefixed file working and drop the BOM on write', async () => {

@@ -24,7 +24,7 @@ import {
   statSync,
   type Dirent,
 } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, relative } from 'node:path';
 import {
   computeReliability,
   makeMetricResult,
@@ -33,7 +33,7 @@ import {
   type MetricResult,
 } from './_base.ts';
 import { PRUNE_DIRS } from './_ast.ts';
-import { parse } from 'smol-toml';
+import { readPyprojectDependencies } from '../pyproject.ts';
 
 const MANIFEST_NAMES = new Set([
   'package.json',
@@ -79,57 +79,6 @@ function parsePackageJson(content: string): number {
     (parsed.devDependencies as Record<string, unknown>) ?? {}
   );
   return deps.length + devDeps.length;
-}
-
-function asTable(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function countRequirements(value: unknown): number {
-  return Array.isArray(value)
-    ? value.filter((entry) => typeof entry === 'string').length
-    : 0;
-}
-
-function countRequirementGroups(value: unknown): number {
-  return Object.values(asTable(value)).reduce<number>(
-    (count, group) => count + countRequirements(group),
-    0
-  );
-}
-
-function countPoetryDependencies(value: unknown): number {
-  return Object.keys(asTable(value)).filter((name) => name !== 'python').length;
-}
-
-/** Count declared requirements, excluding group references and resolution constraints. */
-function parsePyprojectToml(content: string): number {
-  let manifest: Record<string, unknown>;
-  try {
-    manifest = parse(content);
-  } catch {
-    return 0;
-  }
-
-  const project = asTable(manifest.project);
-  const tools = asTable(manifest.tool);
-  const uv = asTable(tools.uv);
-  const poetry = asTable(tools.poetry);
-  const poetryGroups = Object.values(asTable(poetry.group)).reduce<number>(
-    (count, group) => count + countPoetryDependencies(asTable(group).dependencies),
-    0
-  );
-
-  return countRequirements(project.dependencies)
-    + countRequirementGroups(project['optional-dependencies'])
-    + countRequirementGroups(manifest['dependency-groups'])
-    + countRequirements(uv['dev-dependencies'])
-    + countRequirementGroups(uv['optional-dependencies'])
-    + countPoetryDependencies(poetry.dependencies)
-    + countPoetryDependencies(poetry['dev-dependencies'])
-    + poetryGroups;
 }
 
 /** Parse go.mod: count require() entries that are not indirect. */
@@ -185,13 +134,15 @@ function parseRequirementsTxt(content: string): number {
   }).length;
 }
 
-function parseManifest(filePath: string, content: string): number {
+function parseManifest(filePath: string, content: string): number | null {
   const name = basename(filePath);
   switch (name) {
     case 'package.json':
       return parsePackageJson(content);
-    case 'pyproject.toml':
-      return parsePyprojectToml(content);
+    case 'pyproject.toml': {
+      const dependencies = readPyprojectDependencies(content);
+      return dependencies ? dependencies.requirements.length + dependencies.poetryNames.length : null;
+    }
     case 'go.mod':
       return parseGoMod(content);
     case 'Cargo.toml':
@@ -222,6 +173,7 @@ export function compute(
   }
 
   const byManifest: Record<string, number> = {};
+  const invalidToml: string[] = [];
   let total = 0;
 
   for (const manifest of manifests) {
@@ -232,12 +184,21 @@ export function compute(
       continue;
     }
     const count = parseManifest(manifest, content);
+    if (count === null) {
+      invalidToml.push(relative(repoPath, manifest));
+      continue;
+    }
     byManifest[manifest] = count;
     total += count;
   }
 
+  const invalidNote = invalidToml.length ? 'invalid TOML: ' + invalidToml.join(', ') : null;
+  if (invalidNote && Object.keys(byManifest).length === 0) {
+    return skipMetric('dependency_count', 'computed', 'not-reliable', 'scale', invalidNote);
+  }
   const value = { total_direct_deps: total, by_manifest: byManifest };
   const reliability = computeReliability('not-reliable', ['scale'], []);
+  if (invalidNote) reliability.note = [reliability.note, invalidNote].filter(Boolean).join('. ');
   const expression = `${total} direct dependencies across ${Object.keys(byManifest).length} ${plural(Object.keys(byManifest).length, 'manifest')}`;
 
   return makeMetricResult(

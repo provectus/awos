@@ -2,6 +2,7 @@ import { makeResult, iterFiles, readTextSafe, presencePass } from './_base.ts';
 import { existsSync } from 'node:fs';
 import { join, relative, basename } from 'node:path';
 import { CI_DIRS } from '../ci_platforms.ts';
+import { readPyprojectDependencies } from '../pyproject.ts';
 
 // ---------------------------------------------------------------------------
 // detectScsLockfiles — category 2900 (SCS-01, method: detected)
@@ -212,6 +213,11 @@ export function findArrayClose(text: string, openIdx: number): number {
 }
 
 export function parsePyprojectDeps(content: string): string[] {
+  const declared = readPyprojectDependencies(content);
+  if (declared) return declared.requirements;
+
+  // Retain the detector's best-effort scan for incomplete manifests.
+
   const deps: string[] = [];
 
   // TOML inline-array value extractor: given "key = [...]" text starting

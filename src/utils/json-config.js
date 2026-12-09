@@ -5,7 +5,7 @@
  *
  * These files belong to the user, so the installer must (1) find out that
  * one is unusable BEFORE it changes anything else in the project, and
- * (2) never leave a torn file behind if it is interrupted mid-write.
+ * (2) publish complete JSON with a rename after writing the temporary file.
  */
 
 const fs = require('fs');
@@ -77,9 +77,9 @@ async function readJsonConfig(filePath, { label, objectKey } = {}) {
 }
 
 /**
- * Write a JSON object atomically (temp file + same-directory rename), so an
- * interrupted run can never leave a half-written user config behind. For a
- * symlinked config, replace the target file and preserve the symlink.
+ * Write a JSON object to a temporary file, then replace the config with a
+ * same-directory rename. If writing stops before the rename, the previous
+ * config stays in place. A symlinked config keeps its link and updates the target.
  * @param {string} filePath - Absolute path of the file.
  * @param {Object} data - JSON-serialisable object.
  * @returns {Promise<void>}

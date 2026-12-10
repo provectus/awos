@@ -2113,7 +2113,7 @@ test(`plugin.json version matches the awos marketplace entry and equals ${EXPECT
 // The better plugin has its own independent version line. Its discipline
 // is three files moving together: its plugin.json, its marketplace.json entry,
 // and this pinned literal.
-const EXPECTED_BETTER_PLUGIN_VERSION = '0.7.0';
+const EXPECTED_BETTER_PLUGIN_VERSION = '0.8.0';
 
 test(`better plugin.json version matches its marketplace entry and equals ${EXPECTED_BETTER_PLUGIN_VERSION}`, () => {
   const pluginManifest = JSON.parse(
@@ -3727,6 +3727,188 @@ test('better:implement delegates by path and verbatim, never a re-authored brief
   assert.ok(
     /do not write or edit code/i.test(body),
     'better:implement must keep the orchestrator out of the code — every change is made by a delegated subagent'
+  );
+});
+
+test('better:implement observes through the local instance when the project has one', () => {
+  // /better:configure-local-interaction writes context/interaction/instance
+  // and its record. When both exist, the run starts the application through
+  // the script, takes URLs from its JSON, resets before data-dependent
+  // criteria, writes data no UI or API can create through the data surface
+  // (named in the evidence), turns a criterion whose behaviour is a recorded
+  // limit into [?], passes the same rule to
+  // subagents, and stops only the instance it started. It never writes the
+  // files itself: the orchestrator does not edit configuration. An instance
+  // that was already running may hold someone's data, so the run resets it
+  // only when the user allows it in the pre-run question; unanswered or
+  // unattended, it leaves the data alone.
+  const body = readUtf8(betterImplementPath);
+  const interaction = body.split(/# INTERACTION/)[1].split(/# PROCESS/)[0];
+  const step1 = body.split(/### Step 1/)[1].split(/### Step 2/)[0];
+  const step2 = body.split(/### Step 2/)[1].split(/### Step 3/)[0];
+  const step3 = body.split(/### Step 3/)[1].split(/### Step 4/)[0];
+  const step4 = body.split(/### Step 4/)[1].split(/### Step 5/)[0];
+  const step5 = body.split(/### Step 5/)[1].split(/### Step 6/)[0];
+  const step7 = body.split(/### Step 7/)[1];
+  assert.ok(
+    step1.includes('`context/interaction/interaction.md`') &&
+      step1.includes('## Status: configured') &&
+      step1.includes('`context/interaction/instance`'),
+    'better:implement Step 1 must detect the local instance by its record (`## Status: configured`) and its script'
+  );
+  assert.ok(
+    /Local instance: `context\/interaction\/instance`/.test(body),
+    'better:implement run.md Baseline template must carry a `Local instance:` line'
+  );
+  assert.ok(
+    /the orchestrator never writes or amends them itself/.test(step1),
+    'better:implement orchestrator must not write the instance files itself — only the skill does, in a subagent'
+  );
+  assert.ok(
+    /`Local instance` line is `not set up` or `failed`/.test(step2) &&
+      /\*\*Set it up now\*\*/.test(step2) &&
+      /\*\*Fix it through the skill\*\*/.test(step2) &&
+      /\*\*Run without an instance\*\* \(the default when unanswered/.test(
+        step2
+      ),
+    'better:implement Step 2 must offer to set up (or fix) the local instance through the skill when it is not set up or `up` failed, defaulting to running without one'
+  );
+  assert.ok(
+    /offer to set up or fix a local instance falls back to running without one/.test(
+      interaction
+    ),
+    'better:implement INTERACTION must state the unattended default for the setup offer: run without an instance'
+  );
+  assert.ok(
+    /`subagent_type="general-purpose"`, `description="Configure local instance"`/.test(
+      step2
+    ) &&
+      /Invoke the `better:configure-local-interaction` skill with the `Skill` tool/.test(
+        step2
+      ) &&
+      /return the question and its options word for word/.test(step2) &&
+      /continue the same subagent with `SendMessage`/.test(step2),
+    "better:implement must run the skill in a subagent (the orchestrator edits nothing) and relay the skill's questions: the subagent returns them, the orchestrator asks, and `SendMessage` carries the answer back"
+  );
+  assert.ok(
+    /local instance \(configure-local-interaction\)/.test(step2) &&
+      /their own commit before slice 1/.test(step2) &&
+      /`git status --porcelain --untracked-files=all` shows, leave out the Baseline's dirty paths and the spec directory's own files, and add the rest to the Baseline's dirty paths/.test(
+        step2
+      ),
+    'better:implement must commit the files of a proven setup by path as their own commit before slice 1, and keep an unfinished setup out of every slice commit by adding what it wrote (untracked directories expanded) to the Baseline dirty paths'
+  );
+  assert.ok(
+    /Append `— setting up` to the `Local instance` line and save `run\.md`/.test(
+      step2
+    ) &&
+      /ends with `— setting up`/.test(step1) &&
+      /setup commit already on the branch/.test(step2),
+    'better:implement must mark the setup in run.md before the skill runs, so a resumed run closes an interrupted setup before any unit and its files never ride into the slice 1 commit'
+  );
+  assert.ok(
+    /wrote a `## Status: none` record, the new line is `none — \[the reason the record gives\]`/.test(
+      step2
+    ),
+    'better:implement must treat a `## Status: none` record from the skill as a finished setup: commit it and record `none`, so no later run offers the skill again'
+  );
+  assert.ok(
+    /\*\*I took the action — retry\*\*/.test(step2) &&
+      /the skill cannot take that action either/.test(step2) &&
+      /action is one on this machine, give it instead of the skill/.test(step7),
+    'better:implement must not send a failure the machine causes (a container runtime not running, an absent tool) to the skill: offer a retry after the user takes the action, and name the action, not the skill, in the report'
+  );
+  assert.ok(
+    /`context\/interaction\/instance info` exits zero, run `context\/interaction\/instance down` with an explicit timeout/.test(
+      step2
+    ),
+    'better:implement must stop an instance an unfinished setup left running: Step 7 stops only instances whose line starts with `up`'
+  );
+  assert.ok(
+    step3.includes('<local_instance>') &&
+      step3.includes('context/interaction/instance up') &&
+      /do not run `down`/.test(step3),
+    'better:implement Step 3 must pass a <local_instance> block telling subagents to start the app only through `instance up` and never run `down`'
+  );
+  assert.ok(
+    step4.includes('context/interaction/instance reset') &&
+      step4.includes('## Limits'),
+    'better:implement Step 4 must reset before a data-dependent criterion and mark recorded limits `[?]`'
+  );
+  assert.ok(
+    step2.includes('already running before the run') &&
+      /\*\*Leave its data alone\*\* \(the default when unanswered\)/.test(
+        step2
+      ) &&
+      step2.includes('— no reset'),
+    'better:implement Step 2 must ask before resetting an instance that was already running, default to leaving its data alone, and record the answer as `— reset allowed` / `— no reset`'
+  );
+  assert.ok(
+    /instance that was already running falls back to leaving its data alone/.test(
+      interaction
+    ),
+    'better:implement INTERACTION must state the unattended default for the already-running instance: leave its data alone'
+  );
+  assert.ok(
+    /says `no reset`/.test(step3) && /never run `reset`/.test(step4),
+    'better:implement must not reset an already-running instance the user did not allow — neither in the subagent brief (Step 3) nor in the orchestrator check (Step 4)'
+  );
+  assert.ok(
+    /its behaviour is itself what a dependency listed under `## Limits` or as a stub's `Limit` does gets no verification unit/.test(
+      step5
+    ),
+    'better:implement Step 5 must skip the verification unit only for a criterion whose behaviour is what a limited dependency does — not for one that only needs the data such a dependency would leave behind'
+  );
+  assert.ok(
+    /write it through the data surface after a `reset` and name the write in the evidence/.test(
+      step4
+    ) &&
+      /never for the write/.test(step4) &&
+      /`no reset`, write nothing through the data surface/.test(step4),
+    'better:implement Step 4 must let the run write data no UI or API can create through the data surface — after a reset, named in the evidence, never on an instance marked `no reset` — and keep `[x]` for what the application does with that data, not for the write'
+  );
+  assert.ok(
+    /write it through the data surface after a `reset`, name the write in your report/.test(
+      step3
+    ),
+    'better:implement <local_instance> block must give subagents the same data-surface rule as Step 4'
+  );
+  assert.ok(
+    step1.includes('## Status: none') &&
+      /none — \[the reason the record gives\]/.test(step1),
+    'better:implement Step 1 must tell a `## Status: none` record (the skill found nothing to run) from a missing record, so the report does not send the user back to the skill'
+  );
+  assert.ok(
+    /its `Prepare` command, then `Full`, each run exactly as the section writes it/.test(
+      step1
+    ) && !/run through the description's `shell` prefix/.test(step1),
+    "better:implement Step 1 must run `## Suite` as written, Prepare first — the skill's suite commands enter the runtime without the instance's environment, and the `shell` prefix would carry it"
+  );
+  assert.ok(
+    /a code change needs `reset`, run it after the unit/.test(step4) &&
+      /run `down` and then `up`/.test(step4) &&
+      /never restarted/.test(step4) &&
+      /a code change needs `reset`, run it after you change code/.test(step3),
+    'better:implement must observe a unit only once the instance runs its code: `reset` when the record says a code change needs it, a restart only of an instance the run started — in Step 4 and in the subagent brief'
+  );
+  assert.ok(
+    /stands in for a service outside the application, not for the application: an observation through it counts/.test(
+      step4
+    ) && /`requests` log/.test(step3),
+    'better:implement Step 4 must count an observation through a recorded dependency stub — it stubs a service, not the application — and point to its `requests` log'
+  );
+  assert.ok(
+    /never a dependency the JSON marks `shared`/.test(step4),
+    'better:implement must never write through the data surface into a `shared` remote dependency, whose data outlives `reset`'
+  );
+  assert.ok(
+    step7.includes('context/interaction/instance down') &&
+      /already running before the run is left up/.test(step7),
+    'better:implement Step 7 must stop the instance the run started and leave one that was already running'
+  );
+  assert.ok(
+    step7.includes('/better:configure-local-interaction'),
+    'better:implement report must name /better:configure-local-interaction when the project has no instance'
   );
 });
 

@@ -19,6 +19,8 @@
 npx @provectus/awos
 ```
 
+Run `npx @provectus/awos --help` to see the available options (`--dry-run`, `--overwrite`, `--no-overwrite`). Unknown options are rejected before anything is written.
+
 This sets up the `.awos/` directory (commands, templates, scripts), the `.claude/commands/awos/` wrappers, and the `context/` directory where your project documents will live. It also registers the AWOS plugin marketplace in your project settings.
 
 ### Step 2: Foundation Setup

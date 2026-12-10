@@ -181,7 +181,37 @@ export function detectLockfileIntegrity(
 // Does NOT require smol-toml or any third-party parser.
 // ---------------------------------------------------------------------------
 
-function parsePyprojectDeps(content: string): string[] {
+// Index of the `]` that closes the TOML array opened at `openIdx`, or -1
+// when the array continues past the end of `text`. Brackets inside quoted
+// strings (PEP-508 extras such as "requests[security]>=2") and in `#`
+// comments are ignored, so neither can end the array early.
+export function findArrayClose(text: string, openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch) {
+        if (ch === '"' && text[j] === '\\') j++;
+        j++;
+      }
+      i = j;
+      continue;
+    }
+    if (ch === '#') {
+      while (i < text.length && text[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+export function parsePyprojectDeps(content: string): string[] {
   const deps: string[] = [];
 
   // TOML inline-array value extractor: given "key = [...]" text starting
@@ -193,6 +223,11 @@ function parsePyprojectDeps(content: string): string[] {
       // skip whitespace and commas
       if (/[\s,]/.test(text[i])) {
         i++;
+        continue;
+      }
+      // skip TOML comments (multi-line arrays may annotate entries)
+      if (text[i] === '#') {
+        while (i < text.length && text[i] !== '\n') i++;
         continue;
       }
       // quoted string
@@ -229,13 +264,11 @@ function parsePyprojectDeps(content: string): string[] {
 
   function flushAccum() {
     if (!accumBuf) return;
-    const closeIdx = accumBuf.indexOf(']');
+    const openIdx = accumBuf.indexOf('[');
+    const closeIdx = openIdx === -1 ? -1 : findArrayClose(accumBuf, openIdx);
     if (closeIdx !== -1) {
       const full = accumBuf.slice(0, closeIdx + 1);
-      const openIdx = full.indexOf('[');
-      if (openIdx !== -1) {
-        deps.push(...extractInlineArray(full, openIdx));
-      }
+      deps.push(...extractInlineArray(full, openIdx));
       accumBuf = '';
       accumulating = false;
     }
@@ -280,7 +313,7 @@ function parsePyprojectDeps(content: string): string[] {
       const m = line.match(/^\s*dependencies\s*=\s*(\[.*)/);
       if (m) {
         const rest = m[1];
-        if (rest.includes(']')) {
+        if (findArrayClose(rest, 0) !== -1) {
           deps.push(...extractInlineArray(rest, 0));
         } else {
           // Multi-line — accumulate
@@ -293,7 +326,7 @@ function parsePyprojectDeps(content: string): string[] {
       const m = line.match(/^\s*[a-zA-Z0-9_-]+\s*=\s*(\[.*)/);
       if (m) {
         const rest = m[1];
-        if (rest.includes(']')) {
+        if (findArrayClose(rest, 0) !== -1) {
           deps.push(...extractInlineArray(rest, 0));
         } else {
           accumBuf = rest + '\n';
@@ -305,7 +338,7 @@ function parsePyprojectDeps(content: string): string[] {
       const m = line.match(/^\s*[a-zA-Z0-9_-]+\s*=\s*(\[.*)/);
       if (m) {
         const rest = m[1];
-        if (rest.includes(']')) {
+        if (findArrayClose(rest, 0) !== -1) {
           deps.push(...extractInlineArray(rest, 0));
         } else {
           accumBuf = rest + '\n';

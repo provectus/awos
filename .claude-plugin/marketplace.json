@@ -25,6 +25,12 @@
       "source": "./plugins/profiler",
       "description": "Profiles /awos:implement runs from Claude Code session transcripts: where wall-clock went (model generation, tools, tests, stalls, idle), per-subagent rates, delegation chains, effort leaks, and a live watch mode that flags hung commands while a run is in progress (/profiler:implement).",
       "version": "0.2.0"
+    },
+    {
+      "name": "evals",
+      "source": "./plugins/evals",
+      "description": "Evals from post-release bugs: finds the fixes that repaired a spec's code (git blame and run.md), keeps the ones the user triages as cases, and checks that a context fix closes the gap by regenerating the spec from the tree before it was written (/evals:triage, /evals:run).",
+      "version": "0.1.0"
     }
   ]
 }

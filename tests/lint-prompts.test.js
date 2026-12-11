@@ -2532,6 +2532,171 @@ test('profiler skill and script are wired together', () => {
   );
 });
 
+// The evals plugin has its own independent version line, with the same
+// three-file discipline: plugin.json, marketplace entry, this pin.
+const EXPECTED_EVALS_PLUGIN_VERSION = '0.1.0';
+
+test(`evals plugin.json version matches its marketplace entry and equals ${EXPECTED_EVALS_PLUGIN_VERSION}`, () => {
+  const pluginManifest = JSON.parse(
+    readUtf8(
+      path.join(repoRoot, 'plugins', 'evals', '.claude-plugin', 'plugin.json')
+    )
+  );
+  const marketplace = JSON.parse(
+    readUtf8(path.join(repoRoot, '.claude-plugin', 'marketplace.json'))
+  );
+  const entries = marketplace.plugins.filter(
+    (p) => p.name === 'evals' && p.source === './plugins/evals'
+  );
+  assert.equal(
+    entries.length,
+    1,
+    'marketplace.json must contain exactly one plugins entry with name="evals" and source="./plugins/evals"'
+  );
+  assert.equal(
+    pluginManifest.version,
+    entries[0].version,
+    `plugins/evals/.claude-plugin/plugin.json version ("${pluginManifest.version}") must match the evals marketplace entry version ("${entries[0].version}") — bump both together`
+  );
+  assert.equal(
+    pluginManifest.version,
+    EXPECTED_EVALS_PLUGIN_VERSION,
+    `plugins/evals/.claude-plugin/plugin.json version must be "${EXPECTED_EVALS_PLUGIN_VERSION}" — the evals version moves as one deliberate commit (its plugin.json + its marketplace.json entry + this pin) when plugin behavior changes. Got "${pluginManifest.version}"`
+  );
+});
+
+test('evals skills, grader and script are wired together', () => {
+  // Two skills (/evals:triage, /evals:run) drive one bundled script through
+  // ${CLAUDE_PLUGIN_ROOT}, the only path that resolves once the plugin is
+  // installed. The contracts below are the ones a rewrite is most likely to
+  // lose: triage is the user's decision, the eval stops at the generated
+  // document, and the grader is blind.
+  const evalsRoot = path.join(repoRoot, 'plugins', 'evals');
+  const scriptFile = path.join(evalsRoot, 'scripts', 'evals.mjs');
+  assert.ok(
+    fs.existsSync(scriptFile),
+    'plugins/evals/scripts/evals.mjs must exist'
+  );
+  const src = readUtf8(scriptFile);
+  assert.ok(
+    !/from ['"](?!node:)/.test(src),
+    'evals.mjs must import only node: built-ins — the plugin ships with no dependencies'
+  );
+
+  const skills = {};
+  for (const name of ['triage', 'run']) {
+    const file = path.join(evalsRoot, 'skills', name, 'SKILL.md');
+    assert.ok(
+      fs.existsSync(file),
+      `plugins/evals/skills/${name}/SKILL.md must exist`
+    );
+    const { data, body } = parse(readUtf8(file));
+    assert.equal(
+      data.name,
+      name,
+      `the skill frontmatter name must be "${name}" so it surfaces as /evals:${name}`
+    );
+    assert.ok(
+      body.includes('${CLAUDE_PLUGIN_ROOT}/scripts/evals.mjs'),
+      `skills/${name}/SKILL.md must run the bundled script via \${CLAUDE_PLUGIN_ROOT}/scripts/evals.mjs`
+    );
+    assert.ok(
+      /AskUserQuestion/.test(body),
+      `skills/${name}/SKILL.md must put its fixed-choice decisions to the user with AskUserQuestion`
+    );
+    skills[name] = body;
+  }
+
+  for (const verb of ['find', 'card', 'keep', 'drop', 'list']) {
+    assert.ok(
+      new RegExp(`evals\\.mjs" ${verb}\\b`).test(skills.triage),
+      `skills/triage/SKILL.md must call the script's "${verb}" verb`
+    );
+  }
+  for (const verb of ['list', 'answer', 'setup', 'generated', 'score']) {
+    assert.ok(
+      new RegExp(`evals\\.mjs" ${verb}\\b`).test(skills.run),
+      `skills/run/SKILL.md must call the script's "${verb}" verb`
+    );
+  }
+  for (const verb of [
+    'find',
+    'card',
+    'keep',
+    'drop',
+    'list',
+    'setup',
+    'answer',
+    'generated',
+    'score',
+  ]) {
+    assert.ok(
+      new RegExp(`\\b${verb}: cmd`).test(src),
+      `evals.mjs must implement the "${verb}" verb the skills call`
+    );
+  }
+
+  assert.ok(
+    /kept or dropped only by the user's answer/.test(skills.triage),
+    'skills/triage/SKILL.md must leave every keep and drop to the user — triage is the judgment the workflow collects'
+  );
+  assert.ok(
+    /AWOS_UNATTENDED/.test(skills.triage) &&
+      /record nothing/.test(skills.triage),
+    'skills/triage/SKILL.md must record nothing for an unanswered or unattended triage question'
+  );
+  assert.ok(
+    /Do not write it yourself from the spec or from the fix/.test(
+      skills.triage
+    ),
+    "skills/triage/SKILL.md must take a business case's input from the user, never from the spec or the fix, which carry the answer"
+  );
+  assert.ok(
+    /does not run `\/awos:implement`, `\/awos:verify` or `\/better:implement`/.test(
+      skills.run
+    ),
+    'skills/run/SKILL.md must end the eval at the generated document — it never runs implement or verify'
+  );
+  assert.ok(
+    /subagent_type` `evals:grader`/.test(skills.run) &&
+      /The grader gets the document path and the question, and nothing else/.test(
+        skills.run
+      ),
+    'skills/run/SKILL.md must dispatch evals:grader with only the document path and the question'
+  );
+  assert.ok(
+    /--dangerously-skip-permissions/.test(skills.run) &&
+      /explicit choice/.test(skills.run),
+    "skills/run/SKILL.md must start headless runs with permission prompts off only on the user's explicit choice"
+  );
+  assert.ok(
+    /--expect fail --record before/.test(skills.run) &&
+      /--expect pass --record after/.test(skills.run),
+    'skills/run/SKILL.md must score a before run against "fail" and an after run against "pass", and record both'
+  );
+
+  const graderFile = path.join(evalsRoot, 'agents', 'grader.md');
+  assert.ok(
+    fs.existsSync(graderFile),
+    'plugins/evals/agents/grader.md must exist — /evals:run dispatches it as evals:grader'
+  );
+  const grader = parse(readUtf8(graderFile));
+  assert.equal(
+    grader.data.name,
+    'grader',
+    'the agent frontmatter name must be "grader" so it surfaces as evals:grader'
+  );
+  assert.equal(
+    String(grader.data.tools).trim(),
+    'Read',
+    'the grader must have the Read tool only — it reads one document and writes nothing'
+  );
+  assert.ok(
+    /"pass": (true|false)/.test(grader.body) && /"quote"/.test(grader.body),
+    'the grader must reply with the JSON verdict shape the script scores: pass and quote'
+  );
+});
+
 test('commands/spec.md keeps the research-backed spec contracts (fan-out, unattended handling, verification, render)', () => {
   const cmd = readUtf8(SPEC.file);
   const requiredSubstrings = [

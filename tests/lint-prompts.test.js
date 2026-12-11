@@ -3511,7 +3511,11 @@ test('hire.md and tech.md keep command skills out of skills: and report them as 
   // command in the final report (provectus/awos#249).
   const prompts = {
     'hire.md': {
-      excluded: /never add it to the `skills:` list of an agent/,
+      // Anchored on the Step 4.4 wording: the Step 4.5 recommendation rule
+      // says "never add it to the `skills:` list of an agent" too, so a
+      // looser pattern stays green when the command-skill rule is deleted.
+      excluded:
+        /Install it when the user agrees, but never add it to the `skills:` list of an agent \(Step 6\)/,
       report: /\*\*Commands Installed:\*\*[^\n]*as its command/,
     },
     'tech.md': {
@@ -3546,6 +3550,92 @@ test('hire.md and tech.md keep command skills out of skills: and report them as 
   assert.ok(
     !/server's `search` tool/.test(hire),
     'commands/hire.md must call the registry tool by its registered name, `search_capabilities`, not `search`'
+  );
+});
+
+test('hire.md asks the registry for recommendations, on consent, and remembers declines', () => {
+  // The registry keeps the cases where a stack probably needs a capability
+  // that a search for it does not find (a DR plan for a system on AWS, a
+  // browser for a web frontend), so AWOS carries no rule per skill. Hire
+  // calls recommend_capabilities one time, asks before it installs any
+  // result, keeps results out of agents' `skills:` lists, reports each
+  // outcome, and writes declines to hired-agents.md so the next run passes
+  // them in `declined` (provectus/awos#249). Tech does not call the tool:
+  // recommendations are project-wide, and tech runs per spec.
+  const hire = readUtf8(path.join(commandsDir, 'hire.md'));
+  const checks = [
+    [
+      /call the `awos-recruitment` server's `recommend_capabilities` tool one time/,
+      'must call recommend_capabilities exactly one time per run',
+    ],
+    [
+      /as `declined` the names under `## Declined Recommendations`/,
+      'must pass the declined names from hired-agents.md in `declined`, or the user is asked again on every run',
+    ],
+    [
+      /as `exclude`[^\n]*names already in the project[^\n]*\. Pass as `declined`/,
+      'must keep installed names in `exclude` and declined names in `declined`, or the registry cannot drop a result whose required capability the user declined',
+    ],
+    [
+      /never add it to the `skills:` list of an agent, and do not count it as a gap/,
+      'must keep a recommendation out of agent `skills:` lists and out of the Step 7 gaps — it belongs to no role',
+    ],
+    [
+      /no such tool \(an older registry server\)[^\n]*skip recommendations/,
+      'must skip recommendations against an older registry server instead of failing',
+    ],
+    [
+      /in the same `AskUserQuestion` call as Gate 1, as a separate multi-select question/,
+      'must ask the recommendations in the Gate 1 call, as their own question, so approving the found components never approves a recommendation',
+    ],
+    [
+      /Nothing is selected by default/,
+      'must not preselect a recommendation — the user did not search for it',
+    ],
+    [
+      /A recommended hook goes to Gate 2/,
+      'must send a recommended hook through the executable-behavior gate like any other hook',
+    ],
+    [
+      /call `report_recommendation` one time per result[^\n]*`installed`[^\n]*`declined`[^\n]*`not_answered`/,
+      'must report each recommendation outcome so the registry can tell useful entries from noise',
+    ],
+    [
+      /The one exception is a selected recommendation whose install failed: no outcome fits it, so do not report it/,
+      'must state the failed install as the one exception to "one report per result" — the registry has no outcome for a failed install',
+    ],
+    [
+      /If a gate gets no answer[^\n]*Step 5 still runs for what the other gate approved, and Step 5\.7 runs once for all Step 4\.5 results, so the registry gets `not_answered`/,
+      'must still run Step 5 for the answered gate and Step 5.7 once for all recommendations when a gate gets no answer — otherwise the answered gate is never installed and `not_answered` is never reported in the one case it exists for',
+    ],
+    [
+      /## Declined Recommendations\n\n\(one bullet per registry recommendation the user declined\)/,
+      'Step 8 coverage-report structure must contain the "## Declined Recommendations" section',
+    ],
+    [
+      /Copy the bullets of the previous file when you regenerate it/,
+      'must carry declines over when hired-agents.md is regenerated, or a decline is forgotten after one run',
+    ],
+    [
+      /A recommendation whose gate got no answer is not declined/,
+      'must not record an unanswered recommendation as declined — the user never saw it',
+    ],
+    [
+      /\*\*Recommendations:\*\*[^\n]*installed, declined, or not answered/,
+      'final report must list each recommendation with its outcome',
+    ],
+  ];
+  for (const [pattern, contract] of checks) {
+    assert.ok(pattern.test(hire), `commands/hire.md ${contract}`);
+  }
+  const tech = readUtf8(path.join(commandsDir, 'tech.md'));
+  assert.ok(
+    !tech.includes('recommend_capabilities'),
+    'commands/tech.md must not call recommend_capabilities — recommendations are project-wide, and tech runs per spec, so it would ask again for every spec'
+  );
+  assert.ok(
+    /change nothing else in it/.test(tech),
+    'commands/tech.md must patch hired-agents.md without touching other sections, so `## Declined Recommendations` survives a tech run'
   );
 });
 

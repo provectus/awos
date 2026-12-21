@@ -31,7 +31,8 @@ test('#162: PEP-621 [project] dependencies, optional groups and uv groups are co
   const result = compute('', standards, {}, t);
   assert.equal(
     (result.value as { total_direct_deps: number }).total_direct_deps,
-    5
+    5,
+    'DESC-05 must count PEP-621 [project] dependencies, optional-dependencies, and [dependency-groups]'
   );
 });
 
@@ -51,7 +52,8 @@ test('#162: Poetry python constraint is not a dependency; group tables are', () 
   const result = compute('', standards, {}, t);
   assert.equal(
     (result.value as { total_direct_deps: number }).total_direct_deps,
-    2
+    2,
+    'DESC-05 must exclude Poetry python constraint and count only declared package dependencies'
   );
 });
 

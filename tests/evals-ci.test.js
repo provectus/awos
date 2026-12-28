@@ -339,6 +339,43 @@ test('ci.mjs stops before any model call when the installed AWOS reads no lesson
   );
 });
 
+test('ci.mjs reports a project with no spec and ends without an error', () => {
+  const repo = buildRepo(path.join(tmp, 'nospecs', 'project'));
+  const git = (...args) =>
+    spawnSync(
+      'git',
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.com',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: repo, encoding: 'utf8' }
+    );
+  git('rm', '-rq', 'context/spec');
+  git('commit', '-qm', 'remove the specs');
+  const work = path.join(tmp, 'nospecs', 'work');
+  const r = runCi(repo, '--work', work);
+  assert.equal(
+    r.status,
+    0,
+    `a project with no spec is a result, not a failure: ${r.err}`
+  );
+  assert.match(
+    read(work, 'report.md'),
+    /nothing to evaluate[\s\S]*no context\/spec\/ directory on main/,
+    'the report says there is no spec on the default branch'
+  );
+  assert.ok(
+    !fs.existsSync(path.join(work, 'cards')) &&
+      !fs.existsSync(path.join(repo, 'context/evals')),
+    'no card is read and nothing is written to the project'
+  );
+});
+
 const greetingInputs = (dir) => {
   const f = path.join(dir, 'inputs.json');
   fs.mkdirSync(dir, { recursive: true });

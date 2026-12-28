@@ -54,7 +54,7 @@ For each new candidate whose fix also changed the spec, the script does these st
 4. The rule goes into `context/product/lessons.md` only when every run is counted, every run without the rule fails and every run with it passes. A run with no document, a leak or no grade leaves the rule unproven.
 5. The script writes `report.md` (the pull-request body) and `summary.json` (outcomes and cost) in its work directory.
 
-A step that fails ends its case as "not run" with the error; the job goes on to the next case and still writes the report. A candidate the script cannot keep (for example, a technical proposal for a spec with no technical spec) is recorded as dropped with the reason, so the next run does not pay for its card again.
+A step that fails ends its case as "not run" with the error; the job goes on to the next case and still writes the report. A candidate the script cannot keep (for example, a technical proposal for a spec with no technical spec) is recorded as dropped with the reason, so the next run does not pay for its card again. A project whose default branch has no `context/spec/` yet gets a short report and a green run, with no model call.
 
 Options worth knowing: `--propose-only` stops after calibration and generates no spec; `--rejected <file>` records as dropped the fixes of a closed evals pull request; `--runs`, `--model` and `--judge-model` set the runs per side, the model of the spec runs, and the model that reads cards and grades. `--help` lists the rest.
 

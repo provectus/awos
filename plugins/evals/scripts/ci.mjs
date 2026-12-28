@@ -595,11 +595,34 @@ if (o.rejected) {
 }
 const candFile = path.join(work, 'candidates.json');
 say('find: blaming the fixes on the default branch');
-try {
-  evals(['find', '--json', candFile]);
-} catch (e) {
-  die(errorText(e));
+// find exits 3 when the default branch has no spec directory: the job then
+// writes a short report and ends without an error, so a project that has no
+// spec yet does not fail every week.
+const NO_SPECS_EXIT = 3;
+const findRun = evals(['find', '--json', candFile], { allowFail: true });
+if (findRun.status === NO_SPECS_EXIT) {
+  const why = (findRun.err || '').trim().replace(/^evals: /, '');
+  const report = [
+    '## Evals: nothing to evaluate',
+    '',
+    `The default branch has no spec, so no fix can be linked to one (${why}). The job ran no model call. Write the first spec with \`/awos:spec\` and merge it; the next run evaluates the fixes that follow it.`,
+    '',
+    '<!-- awos-evals fixes:  -->',
+  ].join('\n');
+  fs.writeFileSync(path.join(work, 'report.md'), report + '\n');
+  fs.writeFileSync(
+    path.join(work, 'summary.json'),
+    JSON.stringify({ noSpecs: true, cost: { total: 0 }, rows: [] }, null, 2) +
+      '\n'
+  );
+  process.stdout.write(report + '\n');
+  say(`report: ${path.join(work, 'report.md')}`);
+  process.exit(0);
 }
+if (findRun.status !== 0)
+  die(
+    `evals find failed (${findRun.status}): ${(findRun.err || findRun.out).trim()}`
+  );
 const found = readJson(candFile, null);
 if (!found) die(`find wrote no ${candFile}`);
 // An answer key is the functional or the technical spec as the fix amended

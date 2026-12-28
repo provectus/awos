@@ -101,6 +101,8 @@ function defaultBranch(tryGit) {
 
 // ---- what counts as what ----------------------------------------------------
 const SPEC_ROOT = 'context/spec';
+// The exit code of find on a branch with no spec directory.
+const NO_SPECS_EXIT = 3;
 const SPEC_DOCS = ['functional-spec.md', 'technical-considerations.md'];
 // A headless run has nobody to answer a permission prompt, so a tool that
 // would prompt is denied and the run writes no document. These flags allow
@@ -592,10 +594,14 @@ function decisions(ctx) {
 }
 
 function triage(ctx, o) {
-  if (!ctx.specDirs.length)
-    die(
-      `no ${SPEC_ROOT}/ directory on ${ctx.branch}: there is no spec to link a fix to`
+  // A project with no spec yet has nothing to evaluate. That is a result,
+  // not an error, so it gets its own exit code for ci.mjs to report.
+  if (!ctx.specDirs.length) {
+    process.stderr.write(
+      `evals: no ${SPEC_ROOT}/ directory on ${ctx.branch}: there is no spec to link a fix to\n`
     );
+    process.exit(NO_SPECS_EXIT);
+  }
   // The tip is read before the scan, so a fix merged during it is left to
   // the next triage rather than marked as offered.
   const tip = ctx.git('rev-parse', `${ctx.branch}^{commit}`).trim();

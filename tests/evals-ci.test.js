@@ -32,6 +32,8 @@ const fs = require('fs');
 const path = require('path');
 const a = process.argv.slice(2);
 const prompt = a[a.indexOf('-p') + 1];
+// A model run gets no GitHub or Jira token.
+if (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || process.env.JIRA_API_TOKEN) process.exit(6);
 const reply = (result, usd) =>
   process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result, total_cost_usd: usd }));
 if (a.includes('evals:grader')) {
@@ -315,6 +317,80 @@ test('ci.mjs records a business case without a request and runs nothing for it',
     read(repo, 'context/product/lessons.md'),
     /\(case: proj-11\)/,
     'the proven rule reaches the lessons file'
+  );
+});
+
+test('ci.mjs takes the original request from the inputs file of the project', () => {
+  const repo = buildRepo(path.join(tmp, 'inputsfile', 'project'));
+  fs.mkdirSync(path.join(repo, 'context/evals'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, 'context/evals/inputs.json'),
+    JSON.stringify({ 'PROJ-10': 'Greet the user by name.' })
+  );
+  const work = path.join(tmp, 'inputsfile', 'work');
+  const r = runCiEnv(
+    { GH_TOKEN: 'gh-secret', JIRA_API_TOKEN: 'jira-secret' },
+    repo,
+    '--work',
+    work,
+    '--fix',
+    sha.fixGreeting.slice(0, 10)
+  );
+  assert.equal(r.status, 0, r.err);
+  assert.equal(
+    readJson(path.join(repo, 'context/evals/cases/proj-11/case.json')).input,
+    'Greet the user by name.',
+    'the request keyed by the spec ticket in context/evals/inputs.json becomes the input of the case'
+  );
+  assert.match(
+    read(work, 'report.md'),
+    /\| rule added \| 0 of 2 \| 2 of 2 \|/,
+    'the case runs in the same job, with no Jira and no --inputs, and no model run sees a GitHub or Jira token'
+  );
+});
+
+test('ci.mjs runs a case that waited for its request once the request is in the inputs file', () => {
+  const repo = buildRepo(path.join(tmp, 'waiting', 'project'));
+  const first = runCi(
+    repo,
+    '--work',
+    path.join(tmp, 'waiting', 'first'),
+    '--fix',
+    sha.fixGreeting.slice(0, 10)
+  );
+  assert.equal(first.status, 0, first.err);
+  assert.match(
+    read(path.join(tmp, 'waiting', 'first'), 'report.md'),
+    /needs input: no original request found: put it under "proj-11" in context\/evals\/inputs\.json/,
+    'the report says where to put the request'
+  );
+
+  // A person adds the request; the next scheduled run, with no --case, takes it.
+  fs.writeFileSync(
+    path.join(repo, 'context/evals/inputs.json'),
+    JSON.stringify({ 'proj-11': 'Greet the user by name.' })
+  );
+  const work = path.join(tmp, 'waiting', 'second');
+  const r = runCi(repo, '--work', work, '--max-cases', '1');
+  assert.equal(r.status, 0, r.err);
+  assert.equal(
+    readJson(path.join(repo, 'context/evals/cases/proj-11/case.json')).input,
+    'Greet the user by name.',
+    'the case keeps the request it was run with'
+  );
+  assert.match(
+    read(work, 'report.md'),
+    /\| rule added \| 0 of 2 \| 2 of 2 \|/,
+    'the waiting case is proven by the weekly run'
+  );
+
+  // Once it has an input, the case is not taken again.
+  const third = runCi(repo, '--work', path.join(tmp, 'waiting', 'third'));
+  assert.equal(third.status, 0, third.err);
+  assert.doesNotMatch(
+    read(path.join(tmp, 'waiting', 'third'), 'report.md'),
+    /proj-11|Greet the user/,
+    'a case that ran with its request is not run again by the weekly job'
   );
 });
 

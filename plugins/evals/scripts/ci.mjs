@@ -31,7 +31,8 @@ const USAGE = `Usage: ci.mjs [options]
   --runs <n>             runs per side (default 3)
   --model <id>           the model of every spec run (default claude-sonnet-5-5)
   --judge-model <id>     the model that reads cards and grades (default claude-opus-5-5)
-  --inputs <file.json>   original requests: {"<fix sha, ticket key or spec dir>": "text"}
+  --inputs <file.json>   more original requests, same shape as context/evals/inputs.json:
+                         {"<case id, fix sha, ticket key or spec dir>": "text"}
   --rejected <file>      fix shas (one per line) whose proposal a person closed: dropped
   --propose-only         read cards and calibrate; generate no spec
   --parallel <n>         claude processes at once (default: 2 x runs)
@@ -39,9 +40,12 @@ const USAGE = `Usage: ci.mjs [options]
   --claude <bin>         the claude CLI (default: $CLAUDE_BIN or claude)
   --branch <name>, --key-pattern <regex>   passed to evals.mjs
 
-A business case needs the original request. It comes from --inputs, or from
-Jira when JIRA_BASE_URL and JIRA_API_TOKEN (and JIRA_EMAIL for basic auth) are
-set; without one the case is recorded with an empty input and not run.
+A business case needs the original request. It comes from the project's
+context/evals/inputs.json, from --inputs, or from Jira when JIRA_BASE_URL and
+JIRA_API_TOKEN (and JIRA_EMAIL for basic auth) are set. Without one the case is
+recorded with an empty input; a later run takes it once its request is in
+context/evals/inputs.json, keyed by the case id, the spec directory, a ticket
+key or the fix sha.
 Writes <work>/report.md (a pull-request body) and <work>/summary.json.`;
 
 const BOOL = new Set(['propose-only', 'force', 'help']);
@@ -146,9 +150,14 @@ function claude(args, { cwd, env, out, timeoutMs, bucket }) {
   return new Promise((resolve) => {
     const fdOut = fs.openSync(out, 'w');
     const fdErr = fs.openSync(`${out}.err`, 'w');
+    // A model run needs its own key and nothing else: the tokens of GitHub
+    // and Jira stay with this script.
+    const childEnv = { ...process.env, ...env };
+    for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'JIRA_API_TOKEN'])
+      delete childEnv[k];
     const child = spawn(CLAUDE, [...args, '--output-format', 'json'], {
       cwd,
-      env: { ...process.env, ...env },
+      env: childEnv,
       stdio: ['ignore', fdOut, fdErr],
     });
     let timedOut = false;
@@ -209,8 +218,37 @@ async function pool(items, limit, fn) {
 }
 
 // ---- the original request of a business case -------------------------------------
-const inputs = o.inputs ? readJson(path.resolve(o.inputs), null) : {};
-if (inputs === null) die(`${o.inputs} is not a JSON object`);
+// The project keeps its original requests in context/evals/inputs.json, so a
+// scheduled job finds them; --inputs adds to them and wins on the same key.
+const INPUTS_FILE = 'context/evals/inputs.json';
+function readInputs(file, label) {
+  if (!fs.existsSync(file)) return [];
+  const v = readJson(file, null);
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    die(`${file} is not a JSON object`);
+  return Object.entries(v)
+    .filter(([, text]) => String(text || '').trim())
+    .map(([k, text]) => ({ k, text: String(text), from: `${label} (${k})` }));
+}
+if (o.inputs && !fs.existsSync(path.resolve(o.inputs)))
+  die(`${o.inputs} does not exist`);
+const inputs = [
+  ...(o.inputs ? readInputs(path.resolve(o.inputs), '--inputs') : []),
+  ...readInputs(path.join(repo, INPUTS_FILE), INPUTS_FILE),
+];
+// The first request whose key names the fix, the spec, its ticket or the case.
+function inputFor({ fix, spec, specKey, keys = [], id }) {
+  return (
+    inputs.find(
+      ({ k }) =>
+        (k.length >= 7 && fix && fix.startsWith(k)) ||
+        k === spec ||
+        (specKey && k === specKey) ||
+        (id && k === id) ||
+        keys.includes(k)
+    ) || null
+  );
+}
 function adfText(node) {
   if (!node) return '';
   if (typeof node === 'string') return node;
@@ -249,14 +287,13 @@ async function requestFor(c, link, specBefore) {
   const specKey =
     keysIn(link.spec)[0] ||
     keysIn(specBefore.split('\n').slice(0, 30).join('\n'))[0];
-  for (const [k, text] of Object.entries(inputs || {}))
-    if (
-      (k.length >= 7 && c.fix.startsWith(k)) ||
-      k === link.spec ||
-      k === specKey ||
-      (c.keys || []).includes(k)
-    )
-      return { text: String(text), from: `--inputs (${k})` };
+  const given = inputFor({
+    fix: c.fix,
+    spec: link.spec,
+    specKey,
+    keys: c.keys || [],
+  });
+  if (given) return { text: given.text, from: given.from };
   const jira = await jiraInput(specKey);
   return jira ? { text: jira, from: `Jira ${specKey}` } : null;
 }
@@ -561,6 +598,7 @@ const errorText = (e) =>
     .slice(0, 3)
     .join(' ')
     .slice(0, 400);
+const casesRoot = path.join(repo, 'context', 'evals', 'cases');
 if (o.rejected) {
   // A closed evals pull request rejected its rows. Its decisions never
   // reached the default branch, so the fixes are recorded here as dropped.
@@ -569,7 +607,6 @@ if (o.rejected) {
       (d) => d.fix
     )
   );
-  const casesRoot = path.join(repo, 'context', 'evals', 'cases');
   if (fs.existsSync(casesRoot))
     for (const id of fs.readdirSync(casesRoot)) {
       const c = readJson(path.join(casesRoot, id, 'case.json'), null);
@@ -754,7 +791,7 @@ async function oneCandidate(c, row) {
   }
   if (p.outcome === 'business' && !request) {
     row.outcome = 'needs input';
-    row.note = `no original request found: put it in "input" of the case and run ci.mjs --case ${id}`;
+    row.note = `no original request found: put it under "${id}" in ${INPUTS_FILE}; the next run takes the case`;
     return true;
   }
   if (request) row.input = request.from;
@@ -764,6 +801,23 @@ async function oneCandidate(c, row) {
 
 let taken = 0;
 let cards = 0;
+// The weekly run first takes the business cases that waited for a request
+// and now have one in the inputs file: a person asked for them. Each uses a
+// place of --max-cases.
+if (!o.fix.length && !o.case.length && fs.existsSync(casesRoot))
+  for (const id of fs.readdirSync(casesRoot).sort()) {
+    if (taken >= MAX) break;
+    const c = readJson(path.join(casesRoot, id, 'case.json'), null);
+    if (
+      c?.class !== 'business' ||
+      String(c.input || '').trim() ||
+      !waitingInput(c)
+    )
+      continue;
+    taken++;
+    await runKept(id);
+  }
+
 for (const c of queue) {
   // A card that keeps failing must not make the job read every candidate.
   if (taken >= MAX || cards >= 2 * MAX) break;
@@ -779,11 +833,11 @@ for (const c of queue) {
   }
 }
 
-for (const id of o.case) {
-  const theCase = readJson(
-    path.join(repo, 'context', 'evals', 'cases', id, 'case.json'),
-    null
-  );
+// A kept case run again: by --case, or by the weekly run when a business case
+// waits for its request and the request is now in the inputs file.
+async function runKept(id) {
+  const caseFile = path.join(casesRoot, id, 'case.json');
+  const theCase = readJson(caseFile, null);
   const row = {
     fix: theCase?.fix || '',
     title: theCase?.title || id,
@@ -795,7 +849,7 @@ for (const id of o.case) {
   if (!theCase) {
     row.outcome = 'skipped';
     row.note = `no case "${id}"`;
-    continue;
+    return;
   }
   Object.assign(row, {
     proposed: theCase.class,
@@ -805,12 +859,19 @@ for (const id of o.case) {
   if (!['business', 'technical'].includes(theCase.class)) {
     row.outcome = 'recorded';
     row.note = `${theCase.class}: no eval runs for it`;
-    continue;
+    return;
   }
   if (theCase.class === 'business' && !String(theCase.input || '').trim()) {
-    row.outcome = 'needs input';
-    row.note = `put the original request in "input" of the case and run ci.mjs --case ${id}`;
-    continue;
+    const given = waitingInput(theCase);
+    if (!given) {
+      row.outcome = 'needs input';
+      row.note = `put the original request under "${id}" in ${INPUTS_FILE}`;
+      return;
+    }
+    // The case keeps the request it was run with.
+    theCase.input = given.text;
+    fs.writeFileSync(caseFile, JSON.stringify(theCase, null, 2) + '\n');
+    row.input = given.from;
   }
   say(`case ${id}: ${theCase.title}`);
   try {
@@ -825,6 +886,18 @@ for (const id of o.case) {
     row.note = errorText(e);
   }
 }
+function waitingInput(theCase) {
+  const spec = path.basename(theCase.spec || '');
+  return inputFor({
+    fix: theCase.fix,
+    spec,
+    specKey: keysIn(spec)[0],
+    keys: theCase.scrub || [],
+    id: theCase.id,
+  });
+}
+
+for (const id of o.case) await runKept(id);
 
 // ---- report -------------------------------------------------------------------------
 const usd = (n) => `$${n.toFixed(2)}`;

@@ -49,7 +49,7 @@ Needs `node`, `git` and the `claude` CLI on PATH, and a clone with its full hist
 For each new candidate whose fix also changed the spec, the script does these steps:
 
 1. A model reads the card and proposes a class, a question and a rule, or a drop (`scripts/ci-propose.md`).
-2. The script takes the original request of a business case from `--inputs` or from Jira (`JIRA_BASE_URL`, `JIRA_API_TOKEN`, and `JIRA_EMAIL` for basic auth). It reads the description of the spec's own ticket and no comments. Without a request, the case is recorded with an empty input and is not run. Fill the `input` field and run `ci.mjs --case <id>`.
+2. The script takes the original request of a business case from `context/evals/inputs.json` in the project, from `--inputs`, or from Jira (`JIRA_BASE_URL`, `JIRA_API_TOKEN`, and `JIRA_EMAIL` for basic auth). From Jira it reads the description of the spec's own ticket and no comments. The inputs file is one JSON object: each key is a case id, a spec directory, a ticket key or a fix sha, and each value is the request as the person who asked for the feature wrote it. Without a request, the case is recorded with an empty input and is not run. Add its request to `context/evals/inputs.json` under the case id: the next run takes the case before new candidates and writes the request into it.
 3. The script calibrates the question, then runs the spec command three times without the rule and three times with it. Both sides get the same `lessons.md`: with no rule on the first side and with this case's rule alone on the second.
 4. The rule goes into `context/product/lessons.md` only when every run is counted, every run without the rule fails and every run with it passes. A run with no document, a leak or no grade leaves the rule unproven.
 5. The script writes `report.md` (the pull-request body) and `summary.json` (outcomes and cost) in its work directory.
@@ -123,7 +123,7 @@ Trees, prompt files, verdicts, logs and the report live in the work directory, o
 - Only candidates whose fix also changed `functional-spec.md` or `technical-considerations.md` are taken: without that answer key the question cannot be calibrated. A change to `tasks.md` or `run.md` is not an answer key.
 - The card is read by a model. A wrong proposal usually fails calibration or the run before the rule, and the person who reviews the pull request sees every row.
 - Three runs a side can disagree between two runs of the same case when the codebase sometimes leads the model to the point on its own. A rule proven on such a case may not be needed.
-- The original request is not in git. It comes from `--inputs` or from the Jira description of the spec's own ticket.
+- The original request is not in the history of the spec. It comes from `context/evals/inputs.json`, `--inputs` or the Jira description of the spec's own ticket. A request that already names the answer makes the case pass without the rule.
 - A tree has no history, but the run is not sandboxed: it can still read the original repository if it goes looking. The spec runs carry `--strict-mcp-config` so that no tracker is connected, and `score` flags a run whose output names the bug's ticket.
 - A pass on one case does not show a rule is harmless: nothing yet measures what a rule adds to a clean spec.
 

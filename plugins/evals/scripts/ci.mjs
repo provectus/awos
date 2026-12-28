@@ -33,7 +33,7 @@ const USAGE = `Usage: ci.mjs [options]
   --judge-model <id>     the model that reads cards and grades (default claude-opus-5-5)
   --inputs <file.json>   more original requests, same shape as context/evals/inputs.json:
                          {"<case id, fix sha, ticket key or spec dir>": "text"}
-  --rejected <file>      fix shas (one per line) whose proposal a person closed: dropped
+  --rejected <file>      fix shas (one per line) whose proposal a person closed: skipped
   --propose-only         read cards and calibrate; generate no spec
   --parallel <n>         claude processes at once (default: 2 x runs)
   --run-timeout <min>    a spec run is stopped after this (default 90)
@@ -599,37 +599,18 @@ const errorText = (e) =>
     .join(' ')
     .slice(0, 400);
 const casesRoot = path.join(repo, 'context', 'evals', 'cases');
-if (o.rejected) {
-  // A closed evals pull request rejected its rows. Its decisions never
-  // reached the default branch, so the fixes are recorded here as dropped.
-  const decided = new Set(
-    readJson(path.join(repo, 'context', 'evals', 'dropped.json'), []).map(
-      (d) => d.fix
-    )
-  );
-  if (fs.existsSync(casesRoot))
-    for (const id of fs.readdirSync(casesRoot)) {
-      const c = readJson(path.join(casesRoot, id, 'case.json'), null);
-      if (c?.fix) decided.add(c.fix);
-    }
-  const shas = fs
-    .readFileSync(path.resolve(o.rejected), 'utf8')
-    .split(/\s+/)
-    .filter(Boolean);
-  for (const s of shas) {
-    if ([...decided].some((f) => f.startsWith(s))) continue;
-    evals(
-      [
-        'drop',
-        '--fix',
-        s,
-        '--reason',
-        'rejected in the review of an evals pull request',
-      ],
-      { allowFail: true }
-    );
-  }
-}
+// A closed, unmerged evals pull request rejected its rows. The closed pull
+// request is the record: the workflow reads it back on every run, so its
+// fixes are skipped here and nothing is written for them. A record in the
+// project would need a pull request of its own.
+const rejected = o.rejected
+  ? fs
+      .readFileSync(path.resolve(o.rejected), 'utf8')
+      .split(/\s+/)
+      .filter((x) => /^[0-9a-f]{7,40}$/.test(x))
+  : [];
+const isRejected = (fix) =>
+  Boolean(fix) && rejected.some((r) => fix.startsWith(r));
 const candFile = path.join(work, 'candidates.json');
 say('find: blaming the fixes on the default branch');
 // find exits 3 when the default branch has no spec directory: the job then
@@ -695,7 +676,13 @@ if (o.fix.length) {
     else pool0.push(c);
   }
 } else if (o.case.length) pool0 = [];
-else pool0 = found.candidates.filter((c) => c.status === 'new');
+else
+  pool0 = found.candidates.filter(
+    (c) => c.status === 'new' && !isRejected(c.fix)
+  );
+const skippedRejected = found.candidates.filter(
+  (c) => c.status === 'new' && isRejected(c.fix)
+).length;
 const queue = pool0.filter(keyed);
 say(
   `candidates: ${found.summary.candidatesNew} new, ${found.candidates.filter((c) => c.status === 'new' && keyed(c)).length} with an answer key; taking up to ${MAX}`
@@ -811,6 +798,7 @@ if (!o.fix.length && !o.case.length && fs.existsSync(casesRoot))
     if (
       c?.class !== 'business' ||
       String(c.input || '').trim() ||
+      isRejected(c.fix) ||
       !waitingInput(c)
     )
       continue;
@@ -911,6 +899,12 @@ const lines = [
   `## Evals: what the fixes on \`${found.summary.branch}\` teach the specs`,
   '',
   `Scanned up to \`${short(found.summary.tip)}\`. ${found.summary.candidatesNew} candidates were not decided; ${taken} were taken in this run${o.fix.length ? ' (named with --fix or --case)' : ` (at most ${MAX})`}. Spec runs: ${RUNS} without the rule and ${RUNS} with it on \`${MODEL}\`; cards and grading on \`${JUDGE}\`.`,
+  ...(skippedRejected
+    ? [
+        '',
+        `${skippedRejected} fixes were skipped: a closed evals pull request rejected them.`,
+      ]
+    : []),
   '',
   '| Fix | Bug | Proposed | Outcome | Without the rule | With the rule | Proposed rule |',
   '|---|---|---|---|---|---|---|',
@@ -932,7 +926,7 @@ const lines = [
   '',
   `Cost: ${usd(total)} (spec runs ${usd(cost.generation)}, grading ${usd(cost.grading)}, cards ${usd(cost.triage)}). Time: ${Math.round((Date.now() - started) / 60000)} min.`,
   '',
-  'A rule is added to `context/product/lessons.md` only when every run without it missed the point and every run with it covered it; the other rows keep their case and results and add no rule. Merge to accept every row. Close the pull request to reject all of them: the next run records the candidates of a closed evals pull request as dropped. To reject one row, delete its case directory and its line in `context/product/lessons.md`, and add `{ "fix": "<full sha>", "reason": "rejected in review" }` to `context/evals/dropped.json`; without that entry the next run proposes the fix again.',
+  'A rule is added to `context/product/lessons.md` only when every run without it missed the point and every run with it covered it; the other rows keep their case and results and add no rule. Merge to accept every row. Close the pull request to reject all of them: every later run reads the closed pull request and skips its fixes. To reject one row, delete its case directory and its line in `context/product/lessons.md`, and add `{ "fix": "<full sha>", "reason": "rejected in review" }` to `context/evals/dropped.json`; without that entry the next run proposes the fix again.',
   '',
   // The fixes this pull request decides, read back by the workflow when the
   // pull request is closed without a merge (--rejected).

@@ -602,31 +602,31 @@ test('ci.mjs records a fix that keep refuses, and gives a second fix of a ticket
   );
 });
 
-test('ci.mjs records the fixes of a closed evals pull request as dropped', () => {
+test('ci.mjs skips the fixes of a closed evals pull request and writes nothing for them', () => {
   const dir = path.join(tmp, 'rejected');
   const repo = buildRepo(path.join(dir, 'project'));
   const list = path.join(dir, 'rejected.txt');
-  fs.writeFileSync(list, `${sha.fixGreeting}\n`);
-  const r = runCi(
-    repo,
-    '--work',
-    path.join(dir, 'work'),
-    '--rejected',
-    list,
-    '--propose-only'
-  );
+  fs.writeFileSync(list, `${sha.fixGreeting}\n${sha.fixTotal}\n`);
+  const work = path.join(dir, 'work');
+  const r = runCi(repo, '--work', work, '--rejected', list);
   assert.equal(r.status, 0, r.err);
-  const dropped = JSON.parse(read(repo, 'context/evals/dropped.json'));
   assert.ok(
-    dropped.some(
-      (d) =>
-        d.fix === sha.fixGreeting && /rejected in the review/.test(d.reason)
-    ),
-    'a rejected fix is dropped'
+    !fs.existsSync(path.join(repo, 'context/evals')),
+    'a rejection writes nothing to the project, so the job opens no pull request for it'
   );
   assert.ok(
-    !fs.existsSync(path.join(repo, 'context/evals/cases/proj-11')),
-    'and is not proposed again in the same run'
+    !fs.existsSync(path.join(work, 'cards')),
+    'no card is read for a rejected fix'
+  );
+  assert.match(
+    read(work, 'report.md'),
+    /2 fixes were skipped: a closed evals pull request rejected them\./,
+    'the report says how many fixes the closed pull requests rejected'
+  );
+  assert.match(
+    read(work, 'report.md'),
+    /<!-- awos-evals fixes: {2}-->/,
+    'the rejected fixes are not in the marker of this run'
   );
 });
 

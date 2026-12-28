@@ -32,7 +32,7 @@ Evals are off until a project turns them on: nothing runs without the workflow b
 4. Commit the project's `.awos/` and `.claude/`. The job checks that the installed `/awos:spec` and `/awos:tech` read the lessons file, and stops before any model call when they do not.
 5. Set the repository variable `AWOS_EVALS` to `on`. Any other value turns the schedule off; a manual run from the Actions tab runs either way.
 
-The job runs on Mondays at 03:00 UTC. It skips a run while an evals pull request is open, because the decisions of that pull request are not on the default branch yet. It clones AWOS into a temporary directory (the variables `AWOS_EVALS_REPO` and `AWOS_EVALS_REF` pick the repository and its branch or tag, `provectus/awos` and `main` by default), checks the project out with its full history, runs `ci.mjs`, and opens a pull request with the label `awos-evals` when the run decided anything. When an evals pull request is closed without a merge, the next run records its fixes as dropped. A pull request opened with the job's token starts no other workflow, so the project's required checks report on it only after someone pushes to it.
+The job runs on Mondays at 03:00 UTC. It skips a run while an evals pull request is open, because the decisions of that pull request are not on the default branch yet. It clones AWOS into a temporary directory (the variables `AWOS_EVALS_REPO` and `AWOS_EVALS_REF` pick the repository and its branch or tag, `provectus/awos` and `main` by default), checks the project out with its full history, runs `ci.mjs`, and opens a pull request with the label `awos-evals` when the run decided anything. When an evals pull request is closed without a merge, every later run reads it back and skips its fixes; the closed pull request is the record, so nothing is written for it. A pull request opened with the job's token starts no other workflow, so the project's required checks report on it only after someone pushes to it.
 
 ## Run it by hand
 
@@ -56,7 +56,7 @@ For each new candidate whose fix also changed the spec, the script does these st
 
 A step that fails ends its case as "not run" with the error; the job goes on to the next case and still writes the report. A candidate the script cannot keep (for example, a technical proposal for a spec with no technical spec) is recorded as dropped with the reason, so the next run does not pay for its card again. A project whose default branch has no `context/spec/` yet gets a short report and a green run, with no model call.
 
-Options worth knowing: `--propose-only` stops after calibration and generates no spec; `--rejected <file>` records as dropped the fixes of a closed evals pull request; `--runs`, `--model` and `--judge-model` set the runs per side, the model of the spec runs, and the model that reads cards and grades. `--help` lists the rest.
+Options worth knowing: `--propose-only` stops after calibration and generates no spec; `--rejected <file>` skips the fixes of a closed evals pull request; `--runs`, `--model` and `--judge-model` set the runs per side, the model of the spec runs, and the model that reads cards and grades. `--help` lists the rest.
 
 Cost, measured on HOPS: two business cases took 41 minutes and 21 USD. The 12 spec runs on Sonnet 5.5 cost 17.40 USD, grading 2.62 USD and the cards 1.10 USD on Opus 5.5.
 

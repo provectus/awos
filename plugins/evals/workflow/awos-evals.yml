@@ -87,8 +87,8 @@ jobs:
       - name: Get the evals plugin
         run: git clone -q --depth 1 --branch "$AWOS_REF" "https://github.com/$AWOS_REPO" "$RUNNER_TEMP/awos"
 
-      # A closed, unmerged evals pull request rejected its rows. Its decisions
-      # never reached the default branch, so they are recorded on every run.
+      # A closed, unmerged evals pull request rejected its rows. It is the
+      # record of the rejection: every run reads it back and skips its fixes.
       - name: Collect the rejected fixes
         run: |
           gh pr list --repo "$GITHUB_REPOSITORY" --label awos-evals --state closed --limit 500 --json body,mergedAt \

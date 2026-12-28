@@ -7,7 +7,9 @@
 # other value, or no variable, turns the schedule off. A manual run (Actions >
 # AWOS evals > Run workflow) runs whatever the switch says.
 #
-# Needs: the secret ANTHROPIC_API_KEY; "Allow GitHub Actions to create and
+# Needs: the secret ANTHROPIC_API_KEY (an API key from the Anthropic Console)
+# or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, used against a
+# Claude subscription); "Allow GitHub Actions to create and
 # approve pull requests" (Settings > Actions > General); the project's .awos/
 # and .claude/ committed. Optional: the variables JIRA_BASE_URL and JIRA_EMAIL
 # and the secret JIRA_API_TOKEN, to read the original request of a spec from
@@ -61,6 +63,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
       JIRA_EMAIL: ${{ vars.JIRA_EMAIL }}
       JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
@@ -96,6 +99,14 @@ jobs:
 
       - name: Run the evals
         run: |
+          # A secret that is not set arrives as an empty value: drop it, so
+          # claude uses the one that is set.
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          if [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "::error::Set the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN."
+            exit 1
+          fi
           node "$RUNNER_TEMP/awos/plugins/evals/scripts/ci.mjs" \
             --repo "$GITHUB_WORKSPACE" \
             --work "$RUNNER_TEMP/evals" \

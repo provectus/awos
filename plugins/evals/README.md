@@ -27,7 +27,7 @@ Evals are off until a project turns them on: nothing runs without the workflow b
 ## Turn it on in a project
 
 1. Copy [`workflow/awos-evals.yml`](workflow/awos-evals.yml) to `.github/workflows/awos-evals.yml` in the project.
-2. Add the secret `ANTHROPIC_API_KEY`. For the original requests of business cases, add the variables `JIRA_BASE_URL` and `JIRA_EMAIL` and the secret `JIRA_API_TOKEN`.
+2. Add one secret for the model: `ANTHROPIC_API_KEY` (an API key from the Anthropic Console, paid per token) or `CLAUDE_CODE_OAUTH_TOKEN` (run `claude setup-token`; the runs count against that Claude subscription). Add it with `gh secret set <name>` and type the value at the prompt, so it stays out of the shell history. For the original requests of business cases, add the variables `JIRA_BASE_URL` and `JIRA_EMAIL` and the secret `JIRA_API_TOKEN`.
 3. Allow GitHub Actions to create pull requests: Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 4. Commit the project's `.awos/` and `.claude/`. The job checks that the installed `/awos:spec` and `/awos:tech` read the lessons file, and stops before any model call when they do not.
 5. Set the repository variable `AWOS_EVALS` to `on`. Any other value turns the schedule off; a manual run from the Actions tab runs either way.

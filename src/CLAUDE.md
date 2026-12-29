@@ -9,17 +9,17 @@
 - This code (`src/`) = The installer (like `npm install` or `apt-get`)
 - The framework (`commands/`, `templates/`, `claude/`) = The actual product
 
-The actual AWOS framework - all the AI agent prompts, templates, and commands that help users build software - lives in the parent directories. This installer just copies those files into the user's project.
+The actual AWOS framework - all the AI agent prompts, templates, and commands that help users build software - lives in the parent directories. This installer puts those files into the user's project.
 
 ## What It Does
 
 When a user runs `npx @provectusinc/awos`, this script:
 
 1. Creates directories in their project (`.awos/`, `.claude/`, `context/`)
-2. Copies framework files from this package into those directories
-3. Shows progress messages and statistics
-
-That's it. Simple file copying with a nice UI.
+2. Runs pending migrations (`migrations/`)
+3. Copies framework files from this package into those directories
+4. Adds the `awos-recruitment` MCP server to `.mcp.json` and registers the AWOS plugin marketplace
+5. Shows progress messages and statistics
 
 ## File Structure
 

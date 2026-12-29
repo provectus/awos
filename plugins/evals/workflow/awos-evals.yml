@@ -1,0 +1,146 @@
+# AWOS evals: a scheduled job that reads the fixes merged since the specs were
+# written, proves a rule for each spec gap it can, and opens a pull request a
+# person merges or closes. Copy this file to .github/workflows/awos-evals.yml.
+#
+# The switch: the repository variable AWOS_EVALS (Settings > Secrets and
+# variables > Actions > Variables). "on" runs the job on its schedule; any
+# other value, or no variable, turns the schedule off. A manual run (Actions >
+# AWOS evals > Run workflow) runs whatever the switch says.
+#
+# Needs: the secret ANTHROPIC_API_KEY (an API key from the Anthropic Console)
+# or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, used against a
+# Claude subscription); "Allow GitHub Actions to create and
+# approve pull requests" (Settings > Actions > General); the project's .awos/
+# and .claude/ committed. Optional: the variables JIRA_BASE_URL and JIRA_EMAIL
+# and the secret JIRA_API_TOKEN, to read the original request of a spec from
+# its ticket; the variables AWOS_EVALS_REPO and AWOS_EVALS_REF, the AWOS
+# repository (default provectus/awos) and its branch or tag (default main).
+#
+# A pull request opened with the job's token starts no other workflow, so the
+# project's required checks do not report on it until someone pushes to it.
+name: AWOS evals
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays, 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      max-cases:
+        description: New candidates to take in this run
+        default: '2'
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write # creates the awos-evals label on the first run
+
+concurrency:
+  group: awos-evals
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: vars.AWOS_EVALS == 'on' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      open: ${{ steps.open.outputs.count }}
+    steps:
+      # The decisions of an open evals pull request are not on the default
+      # branch yet: a run now would propose and pay for the same fixes again.
+      - id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --repo "$GITHUB_REPOSITORY" --label awos-evals --state open --json number --jq length)
+          echo "count=$n" >> "$GITHUB_OUTPUT"
+          if [ "$n" != 0 ]; then echo "::notice::An evals pull request is open. Merge or close it first."; fi
+
+  evals:
+    needs: gate
+    if: needs.gate.outputs.open == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      JIRA_BASE_URL: ${{ vars.JIRA_BASE_URL }}
+      JIRA_EMAIL: ${{ vars.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+      AWOS_REPO: ${{ vars.AWOS_EVALS_REPO || 'provectus/awos' }}
+      AWOS_REF: ${{ vars.AWOS_EVALS_REF || 'main' }}
+      MAX_CASES: ${{ inputs.max-cases || '2' }}
+    steps:
+      # The scan blames the history: a shallow clone finds nothing.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the claude CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      # Outside the workspace, so the plugin never lands in the pull request.
+      - name: Get the evals plugin
+        run: git clone -q --depth 1 --branch "$AWOS_REF" "https://github.com/$AWOS_REPO" "$RUNNER_TEMP/awos"
+
+      # A closed, unmerged evals pull request rejected its rows. It is the
+      # record of the rejection: every run reads it back and skips its fixes.
+      - name: Collect the rejected fixes
+        run: |
+          gh pr list --repo "$GITHUB_REPOSITORY" --label awos-evals --state closed --limit 500 --json body,mergedAt \
+            --jq '.[] | select(.mergedAt == null) | .body' \
+            | sed -n 's/.*<!-- awos-evals fixes: \([0-9a-f ]*\) -->.*/\1/p' \
+            | tr ' ' '\n' | sed '/^$/d' > "$RUNNER_TEMP/rejected.txt"
+          wc -l < "$RUNNER_TEMP/rejected.txt"
+
+      - name: Run the evals
+        run: |
+          # A secret that is not set arrives as an empty value: drop it, so
+          # claude uses the one that is set.
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          if [ -z "${ANTHROPIC_API_KEY:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "::error::Set the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN."
+            exit 1
+          fi
+          node "$RUNNER_TEMP/awos/plugins/evals/scripts/ci.mjs" \
+            --repo "$GITHUB_WORKSPACE" \
+            --work "$RUNNER_TEMP/evals" \
+            --max-cases "$MAX_CASES" \
+            --rejected "$RUNNER_TEMP/rejected.txt"
+
+      - name: Keep the report and the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: awos-evals
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/evals/report.md
+            ${{ runner.temp }}/evals/summary.json
+            ${{ runner.temp }}/evals/*/score.md
+            ${{ runner.temp }}/evals/*/*.log
+
+      - name: Open the pull request
+        run: |
+          for p in context/evals context/product/lessons.md; do
+            if [ -e "$p" ]; then git add -A -- "$p"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "::notice::Nothing to propose in this run."
+            exit 0
+          fi
+          branch="awos-evals/$(date -u +%Y-%m-%d-%H%M)"
+          git switch -q -c "$branch"
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "evals: cases and rules from the fixes on ${GITHUB_REF_NAME}"
+          git push -q origin "$branch"
+          gh label create awos-evals --color 5319e7 --description 'A pull request opened by the AWOS evals job' 2>/dev/null || true
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" \
+            --title "evals: what the fixes teach the specs" \
+            --body-file "$RUNNER_TEMP/evals/report.md" --label awos-evals

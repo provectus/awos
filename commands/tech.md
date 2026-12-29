@@ -21,6 +21,7 @@ Your primary task is to create the technical specification for a given feature. 
 - **Primary Context 1:** The `functional-spec.md` from the chosen spec directory.
 - **Primary Context 2:** `context/product/architecture.md`.
 - **Additional Context:** The project's source code.
+- **Optional Context:** `context/product/lessons.md` (rules learned from bugs a spec of this project should have prevented; read when present, its `## Technical spec` section only).
 - **Spec Directories:** Located under `context/spec/`.
 - **Output File:** The `technical-considerations.md` file inside the chosen spec directory.
 
@@ -48,7 +49,7 @@ Follow this process precisely.
 
 ### Step 2: Gather and Synthesize Context
 
-1.  Read the `functional-spec.md` from the chosen directory and the main `context/product/architecture.md`. These two inputs are independent — issue both `Read` calls in a single tool-use block (parallel tool calls). Sequence reads only when one's output feeds the next.
+1.  Read the `functional-spec.md` from the chosen directory and the main `context/product/architecture.md`. These two inputs are independent — issue both `Read` calls in a single tool-use block (parallel tool calls). Sequence reads only when one's output feeds the next. In the same block read `context/product/lessons.md` when it exists, its `## Technical spec` section only: each line is a rule this project learned from a bug that a technical spec should have prevented.
 2.  Identify candidate specialist subagents: determine which technology stack(s) this feature primarily involves (e.g., Python backend, React frontend, or both). Enumerate the universe of registered specialists by inspecting the `Agent` tool's description block in your own system prompt. This is an introspection step — no tool call is required, but it is mandatory. Both kinds of agents are listed there: project-local ones (declared as files under `.claude/agents/*.md`) and plugin-provided ones. Tell them apart by the `plugin-name:` prefix on `subagent_type` — plugin-provided agents carry it (e.g. `python-development:python-pro`, `backend-development:backend-architect`); project-local agents do not. Match each stack against this list, plus always-available built-ins (`general-purpose`, `Explore`, `Plan`).
 
 3.  Analyze the codebase: delegate the read-only exploration to the built-in `Explore` agent to keep the orchestrator context lean. If the feature spans multiple stacks, run one exploration per stack in parallel.
@@ -63,6 +64,7 @@ Follow this process precisely.
 ### Step 3: Propose and Draft the Technical Plan (Interactive)
 
 - You will now fill the template section by section. Your primary goal is to create a concrete plan, making reasonable assumptions and verifying them with the user.
+- When `AWOS_UNATTENDED` is set, ask nothing in this step: write each proposal into the draft as an `**Assumption:**` and go on to Step 4. Under `claude -p` a question here ends the turn before the file is written.
 
 1.  **High-Level Approach:**
     - Based on all context, propose a high-level summary of the technical solution.
@@ -82,6 +84,7 @@ Follow this process precisely.
 
 3.  **Risk and Impact Analysis:**
     - Proactively identify potential issues and propose solutions.
+    - Apply the lessons read in Step 2. For each rule this feature falls under, the draft states what the rule asks for (the limit, the existing consumer, the reader of a changed value), verified in the code rather than recalled. A rule the feature does not fall under adds nothing to the document and is not mentioned.
     - Example: "A key risk here is handling large or malicious file uploads. I will add a 'Risk & Mitigation' note to include server-side validation of file type and size, and to process uploads asynchronously. Is there anything else we should be concerned about?"
 
 ### Step 4: Write the Deliverable

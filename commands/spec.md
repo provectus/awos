@@ -32,6 +32,7 @@ Create a new functional specification file, grounded in research, or amend an ex
 - **Template File:** `.awos/templates/functional-spec-template.md`.
 - **Context File:** `context/product/product-definition.md` (read when present; its absence is noted, not fatal).
 - **Optional Input:** `context/sources/sources.md` (external source configuration — when present with `## Status: configured`, provides already-configured transports for the internal-KB research lane; when absent, Step 0 offers to create it).
+- **Optional Input:** `context/product/lessons.md` (rules learned from bugs a spec of this project should have prevented; read in Step 2 when present, its `## Functional spec` section only).
 - **External Command:** `.awos/scripts/create-spec-directory.sh [short-name]`.
 - **Verification Agent:** `spec-verifier` (installed by AWOS at `.claude/agents/awos/spec-verifier.md`).
 - **Renderer Script:** `.awos/scripts/render-spec.mjs` (installed by AWOS; requires `node` on PATH).
@@ -98,6 +99,7 @@ Your first goal is to determine the **topic** — the single, specific feature o
 
 - Consume source material already in the prompt — before researching, and without a new question. Scan `<user_prompt>` for ticket IDs, URLs, or file paths. When any are present, fetch or read them first and fold what they say into the known-information extraction below. Use whatever transport is available for each reference, in this order of preference: a matching MCP tool already in context, a CLI already on PATH (`gh`, `glab`, a tracker CLI), `WebFetch` for a plain URL, or a direct file read for a path; when `context/sources/sources.md` exists with `## Status: configured`, use the transport it records for that service. Do not add an "any source material?" question. List anything referenced but unreachable in the research notes' "Sources" line so the user knows that context is missing.
 - Read `context/product/product-definition.md` when it exists, to understand goals, target audience, and priorities. When it does not exist, note that in the research notes and proceed — the research lanes carry the load.
+- Read `context/product/lessons.md` when it exists, its `## Functional spec` section only. Each line there is a rule this project learned from a bug that a spec should have prevented. Keep the rules for Step 5; the file's absence needs no note.
 - Focus on your topic only. Extract everything already documented about it: the purpose and rationale, expected user capabilities, and any mentioned constraints or boundaries. Identify what is **already clear** versus what **needs clarification**. Never ask questions whose answers are already documented.
 - Generate a short, kebab-case name from the topic (e.g., "User Profile Picture Upload" becomes `user-profile-picture-upload`) and execute `.awos/scripts/create-spec-directory.sh [short-name]` to allocate the spec directory now. The research notes are written into it in Step 4, before any question is asked.
 
@@ -147,6 +149,7 @@ Research is done; turn it into draft material. This step asks the user nothing �
    - **Uncontroversial detail** — edge cases, boundary behavior, and error paths no reasonable user would dispute. Fold these directly into the draft as requirements and acceptance criteria; they need no marker.
 3. Write every marker so the draft reads as a complete specification with the assumption in place, not as a document with a hole in it. A reviewer who never answers a single question must still get a coherent, testable spec whose assumptions are all visible.
 4. Translate every finding into user-facing language before it enters the draft, per the Language Rules. The technical original goes only into `research-notes.md`.
+5. Apply the lessons from Step 2. For each rule this feature falls under, the draft states the case the rule names: as a requirement with its acceptance criterion when the prompt and the research settle the behavior, and otherwise as a `[NEEDS CLARIFICATION: …]` marker carrying the research-backed assumption. A rule the feature does not fall under adds nothing to the spec and is not mentioned; a lesson is a check on this feature, not a section to fill.
 
 ### Step 6: Draft and Self-Review
 

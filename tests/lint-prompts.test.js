@@ -2532,6 +2532,251 @@ test('profiler skill and script are wired together', () => {
   );
 });
 
+// The evals plugin has its own independent version line, with the same
+// three-file discipline: plugin.json, marketplace entry, this pin.
+const EXPECTED_EVALS_PLUGIN_VERSION = '0.1.0';
+
+test(`evals plugin.json version matches its marketplace entry and equals ${EXPECTED_EVALS_PLUGIN_VERSION}`, () => {
+  const pluginManifest = JSON.parse(
+    readUtf8(
+      path.join(repoRoot, 'plugins', 'evals', '.claude-plugin', 'plugin.json')
+    )
+  );
+  const marketplace = JSON.parse(
+    readUtf8(path.join(repoRoot, '.claude-plugin', 'marketplace.json'))
+  );
+  const entries = marketplace.plugins.filter(
+    (p) => p.name === 'evals' && p.source === './plugins/evals'
+  );
+  assert.equal(
+    entries.length,
+    1,
+    'marketplace.json must contain exactly one plugins entry with name="evals" and source="./plugins/evals"'
+  );
+  assert.equal(
+    pluginManifest.version,
+    entries[0].version,
+    `plugins/evals/.claude-plugin/plugin.json version ("${pluginManifest.version}") must match the evals marketplace entry version ("${entries[0].version}") — bump both together`
+  );
+  assert.equal(
+    pluginManifest.version,
+    EXPECTED_EVALS_PLUGIN_VERSION,
+    `plugins/evals/.claude-plugin/plugin.json version must be "${EXPECTED_EVALS_PLUGIN_VERSION}" — the evals version moves as one deliberate commit (its plugin.json + its marketplace.json entry + this pin) when plugin behavior changes. Got "${pluginManifest.version}"`
+  );
+});
+
+test('evals orchestrator, script and grader are wired together', () => {
+  // ci.mjs drives the deterministic verbs of evals.mjs and three model steps
+  // through `claude -p`, with no person in the loop. The contracts below are
+  // the ones a rewrite is most likely to lose: the eval stops at the generated
+  // document, the grader is blind, a spec run keeps the permission flags
+  // setup printed, and a rule reaches the lessons file only after its proof.
+  const evalsRoot = path.join(repoRoot, 'plugins', 'evals');
+  const files = {
+    script: path.join(evalsRoot, 'scripts', 'evals.mjs'),
+    ci: path.join(evalsRoot, 'scripts', 'ci.mjs'),
+    propose: path.join(evalsRoot, 'scripts', 'ci-propose.md'),
+  };
+  for (const [label, file] of Object.entries(files))
+    assert.ok(
+      fs.existsSync(file),
+      `plugins/evals ${label} file ${path.relative(repoRoot, file)} must exist`
+    );
+  const src = readUtf8(files.script);
+  const ci = readUtf8(files.ci);
+  const propose = readUtf8(files.propose);
+  for (const [label, body] of [
+    ['evals.mjs', src],
+    ['ci.mjs', ci],
+  ])
+    assert.ok(
+      !/from ['"](?!node:)/.test(body),
+      `${label} must import only node: built-ins — the plugin ships with no dependencies`
+    );
+
+  for (const verb of [
+    'find',
+    'card',
+    'keep',
+    'drop',
+    'lesson',
+    'setup',
+    'answer',
+    'generated',
+    'score',
+  ]) {
+    assert.ok(
+      new RegExp(`\\[\\s*'${verb}',`).test(ci),
+      `ci.mjs must call the script's "${verb}" verb`
+    );
+    assert.ok(
+      new RegExp(`\\b${verb}: cmd`).test(src),
+      `evals.mjs must implement the "${verb}" verb ci.mjs calls`
+    );
+  }
+  assert.ok(
+    /\blist: cmd/.test(src),
+    'evals.mjs must keep the "list" verb that shows the cases and their rates'
+  );
+
+  assert.ok(
+    !/\/awos:implement|\/awos:verify|\/better:implement/.test(ci),
+    'ci.mjs must end the eval at the generated document — it never runs implement or verify'
+  );
+  assert.ok(
+    /'--agent',\s*'evals:grader'/.test(ci) &&
+      ci.includes(
+        '`<docPath>${doc}</docPath>\\n<question>${question}</question>`'
+      ),
+    'ci.mjs must run evals:grader with only the document path and the question'
+  );
+  assert.ok(
+    !/dangerously-skip-permissions/.test(ci) &&
+      ci.includes('/^Run: (.+)$/m') &&
+      /'--strict-mcp-config'/.test(ci),
+    'ci.mjs must run each spec command with the permission flags setup printed and no MCP server, never with every permission check off'
+  );
+  assert.ok(
+    /'--expect',\s*'fail',\s*'--record',\s*'before'/.test(ci) &&
+      /'--expect',\s*'pass',\s*'--record',\s*'after'/.test(ci),
+    'ci.mjs must score a before run against "fail" and an after run against "pass", and record both'
+  );
+  assert.ok(
+    /row\.before\.passed === 0[\s\S]{0,200}evals\(\['lesson', '--case', id\]\)/.test(
+      ci
+    ),
+    'ci.mjs must add a rule to the lessons file only when every run without it failed and every run with it passed'
+  );
+  assert.ok(
+    propose.includes('{{CARD}}') &&
+      propose.includes('{{SPECS}}') &&
+      /Never name a ticket key/.test(propose),
+    'ci-propose.md must take the card and the spec before the fix, and keep ticket keys out of the question and the rule'
+  );
+
+  const graderFile = path.join(evalsRoot, 'agents', 'grader.md');
+  assert.ok(
+    fs.existsSync(graderFile),
+    'plugins/evals/agents/grader.md must exist — ci.mjs runs it as evals:grader'
+  );
+  const grader = parse(readUtf8(graderFile));
+  assert.equal(
+    grader.data.name,
+    'grader',
+    'the agent frontmatter name must be "grader" so it surfaces as evals:grader'
+  );
+  assert.equal(
+    String(grader.data.tools).trim(),
+    'Read',
+    'the grader must have the Read tool only — it reads one document and writes nothing'
+  );
+  assert.ok(
+    /"pass": (true|false)/.test(grader.body) && /"quote"/.test(grader.body),
+    'the grader must reply with the JSON verdict shape the script scores: pass and quote'
+  );
+  assert.ok(
+    !fs.existsSync(path.join(evalsRoot, 'skills')),
+    'the evals plugin has no skills: it runs unattended (decided at the AWOS sync of 2026-12-22)'
+  );
+});
+
+test('the evals workflow template runs ci.mjs behind its switch and reads back the fixes a closed pull request rejected', () => {
+  // The template is copied into a user's project. The report marker is the
+  // contract between ci.mjs (writes it) and the workflow (reads it back from
+  // closed pull requests into --rejected).
+  const evalsRoot = path.join(repoRoot, 'plugins', 'evals');
+  const wfFile = path.join(evalsRoot, 'workflow', 'awos-evals.yml');
+  assert.ok(
+    fs.existsSync(wfFile),
+    'plugins/evals/workflow/awos-evals.yml must exist — the README tells a project to copy it'
+  );
+  const wf = readUtf8(wfFile);
+  const ci = readUtf8(path.join(evalsRoot, 'scripts', 'ci.mjs'));
+  const marker = '<!-- awos-evals fixes: ';
+  assert.ok(
+    ci.includes(marker) && wf.includes(marker),
+    `ci.mjs must write "${marker}…" into the report and the workflow must read the same marker`
+  );
+  for (const [needle, why] of [
+    [
+      "vars.AWOS_EVALS == 'on'",
+      'the switch: the schedule runs only when AWOS_EVALS is on',
+    ],
+    [
+      'fetch-depth: 0',
+      'the scan blames the history: a shallow clone finds nothing',
+    ],
+    ['plugins/evals/scripts/ci.mjs', 'the job runs the orchestrator'],
+    [
+      '--rejected',
+      'the fixes of a closed evals pull request are recorded as dropped',
+    ],
+    ['--state open', 'no run while an evals pull request is open'],
+    ['RUNNER_TEMP/awos', 'the plugin is cloned outside the workspace'],
+  ])
+    assert.ok(
+      wf.includes(needle),
+      `awos-evals.yml: ${why} (missing "${needle}")`
+    );
+});
+
+test('/awos:tech asks nothing in its drafting step when unattended, so an eval run writes the document', () => {
+  // The evals plugin runs /awos:tech headless for a technical case. Under
+  // `claude -p` a question ends the turn, so a question in Step 3 would stop
+  // the run before Step 4 writes technical-considerations.md.
+  const tech = readUtf8(path.join(repoRoot, 'commands', 'tech.md'));
+  const step3 = tech.slice(
+    tech.indexOf('### Step 3:'),
+    tech.indexOf('### Step 4:')
+  );
+  assert.ok(
+    /When `AWOS_UNATTENDED` is set, ask nothing in this step/.test(step3),
+    'commands/tech.md Step 3 must skip its approval questions when AWOS_UNATTENDED is set and record each proposal as an assumption'
+  );
+});
+
+test('the lessons file has one path and two sections that its writer and its two readers agree on', () => {
+  // context/product/lessons.md is written by the evals plugin (`lesson`) and
+  // read by two core commands. A heading or path that drifts on one side
+  // makes the rules silently unread.
+  const evalsSrc = readUtf8(
+    path.join(repoRoot, 'plugins', 'evals', 'scripts', 'evals.mjs')
+  );
+  const spec = readUtf8(path.join(repoRoot, 'commands', 'spec.md'));
+  const tech = readUtf8(path.join(repoRoot, 'commands', 'tech.md'));
+  const lessonsPath = 'context/product/lessons.md';
+  assert.ok(
+    evalsSrc.includes(`'${lessonsPath}'`),
+    `evals.mjs must write lessons to ${lessonsPath}`
+  );
+  for (const [label, body, heading] of [
+    ['commands/spec.md', spec, '## Functional spec'],
+    ['commands/tech.md', tech, '## Technical spec'],
+  ]) {
+    assert.ok(
+      body.includes(`\`${lessonsPath}\``),
+      `${label} must read ${lessonsPath} — the fixed path the evals plugin writes`
+    );
+    assert.ok(
+      body.includes(`\`${heading}\``),
+      `${label} must read the "${heading}" section of the lessons file`
+    );
+    assert.ok(
+      evalsSrc.includes(`'${heading}'`),
+      `evals.mjs must write rules under "${heading}", the section ${label} reads`
+    );
+    assert.ok(
+      /A rule the feature does not fall under adds nothing/.test(body),
+      `${label} must leave out a lesson the feature does not fall under — a lesson is a check, not a section to fill`
+    );
+  }
+  assert.ok(
+    /when it exists, its `## Functional spec` section only/.test(spec) &&
+      /the file's absence needs no note/.test(spec),
+    'commands/spec.md must treat the lessons file as optional: read when present, silent when absent'
+  );
+});
+
 test('commands/spec.md keeps the research-backed spec contracts (fan-out, unattended handling, verification, render)', () => {
   const cmd = readUtf8(SPEC.file);
   const requiredSubstrings = [

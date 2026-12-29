@@ -67,6 +67,18 @@ The **`awos`** framework is flexible and non-prescriptive when it comes to testi
 
 [Explore testing strategies and customization options](docs/testing-strategies.md)
 
+## Learning from Bugs (Experimental)
+
+A bug found after release can mean that the spec missed an acceptance criterion. The **evals** plugin turns such a bug into a rule for the next spec. It runs as a weekly GitHub Action, outside the feature cycle above, and it is off until a project turns it on.
+
+1. The job finds the fixes merged after a spec was built. A model proposes one general rule for each.
+2. The job generates the spec again, without the rule and with it. It keeps a rule only when every spec without it misses the point and every spec with it covers it.
+3. The job opens a pull request. A person merges or closes it. After the merge, `/awos:spec` and `/awos:tech` read the rule from `context/product/lessons.md`.
+
+To use it, a project needs its specs in `context/spec/` on the default branch, fixes that also amend the spec, and an Anthropic API key or a Claude subscription token. Each run calls a model and costs money or subscription usage.
+
+[Turn it on in a project](plugins/evals/README.md#turn-it-on-in-a-project)
+
 ## Customizing `awos`
 
 The **`awos`** framework is designed to be both powerful out-of-the-box and highly customizable.

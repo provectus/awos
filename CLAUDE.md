@@ -26,8 +26,8 @@ bunx prettier . --check
 npx prettier --write .     # auto-format before committing
 bunx prettier --write .
 
-# Run the test suite (no npm deps; node --test built-in):
-npm test                   # all four layers (markdown lint, installer, fixtures, engine)
+# Run the test suite (run `npm ci` first: the audit engine and harness tests need tsx):
+npm test                   # everything: lint, installer, fixtures, audit engine, harness and tools
 npm run test:lint          # Layer 1 — static prompt linter
 npm run test:installer     # Layer 2 — installer unit tests
 npm run test:fixtures      # Layer 3 — fixture-project end-to-end
@@ -50,7 +50,7 @@ The installer runs on **Node 22+ or any recent Bun**. It uses only standard JS b
 
 ## Testing
 
-The repo has a three-layer test suite under `tests/`, all built on Node's `node:test` built-in — no npm dependencies. See `tests/README.md` for the detailed reference.
+The repo has a three-layer test suite under `tests/`, all built on Node's `node:test` built-in — these three layers need no npm dependencies. See `tests/README.md` for the detailed reference.
 
 1. **Static prompt linter** (`tests/lint-prompts.test.js`) — symmetry, frontmatter, marker presence, cross-references, dimension DAG, copy-table consistency, and grep-style checks for required substrings inside prompt bodies.
 2. **Installer unit tests** (`tests/installer/*.test.js`) — exercises the installer services against temp directories.

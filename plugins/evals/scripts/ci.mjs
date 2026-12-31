@@ -299,7 +299,9 @@ async function requestFor(c, link, specBefore) {
 }
 
 // ---- one case ---------------------------------------------------------------------
-async function propose(c, link) {
+// With `retry` (the question that failed and why), the card is read again for
+// a better question.
+async function propose(c, link, retry = null) {
   const card = evals(['card', c.fix]).out;
   const docs = [];
   let functionalBefore = '';
@@ -319,6 +321,19 @@ async function propose(c, link) {
       () =>
         docs.join('\n\n') ||
         'The spec directory had no document before the fix.'
+    )
+    .replace('{{RETRY}}', () =>
+      retry
+        ? [
+            '## Your first question did not work',
+            '',
+            `The question was: ${retry.question}`,
+            '',
+            `It was tried on the spec before the fix, which must get a no, and on the spec after it, which must get a yes. ${retry.why}`,
+            '',
+            'Write a question that the spec before the fix fails and the spec after it passes. Keep the outcome and the lesson.',
+          ].join('\n')
+        : ''
     );
   const dir = path.join(work, 'cards');
   fs.mkdirSync(dir, { recursive: true });
@@ -327,7 +342,10 @@ async function propose(c, link) {
       ['-p', prompt, '--model', JUDGE, '--tools', '', '--strict-mcp-config'],
       {
         cwd: work,
-        out: path.join(dir, `${short(c.fix)}.${attempt}.json`),
+        out: path.join(
+          dir,
+          `${short(c.fix)}.${retry ? 'retry-' : ''}${attempt}.json`
+        ),
         bucket: 'triage',
       }
     );
@@ -401,9 +419,13 @@ function lessonsFiles(id) {
     const tag = `(case: ${id})`;
     const rows = fs.readFileSync(file, 'utf8').split('\n');
     const isRule = (l) => /^\s*- /.test(l);
+    // The tag names the ticket, so the tree gets the rule without it.
     return {
       before: rows.filter((l) => !isRule(l)).join('\n'),
-      after: rows.filter((l) => !isRule(l) || l.includes(tag)).join('\n'),
+      after: rows
+        .filter((l) => !isRule(l) || l.includes(tag))
+        .map((l) => (isRule(l) ? l.replace(tag, '').trimEnd() : l))
+        .join('\n'),
     };
   } finally {
     if (had === null) fs.rmSync(file, { force: true });
@@ -419,7 +441,40 @@ const treeGit = [
   'commit.gpgsign=false',
 ];
 
-async function runCase(row, c, link, p) {
+// The grader's answers on the spec before and after the fix. Returns why the
+// question does not work, or null when it does.
+async function calibrate(id, question, before, after) {
+  const verdict = (doc) => `${doc}.verdict.json`;
+  for (const doc of [before, after]) fs.rmSync(verdict(doc), { force: true });
+  await Promise.all(
+    [before, after].map((doc) => grade(doc, question, verdict(doc)))
+  );
+  if (![before, after].every((doc) => fs.existsSync(verdict(doc))))
+    throw new Error('the grader gave no answer on the spec of the fix');
+  const meets = (doc, expect) =>
+    evals(['score', '--case', id, '--expect', expect, doc], {
+      allowFail: true,
+    }).status === 0;
+  const said = (doc) => {
+    const v = readJson(verdict(doc), {});
+    return [v.quote && `It quoted: "${v.quote}".`, v.reason]
+      .filter(Boolean)
+      .join(' ');
+  };
+  if (!meets(before, 'fail'))
+    return {
+      note: 'the spec before the fix already answers yes: the question is too loose',
+      why: `The grader said yes on the spec before the fix. ${said(before)}`,
+    };
+  if (!meets(after, 'pass'))
+    return {
+      note: 'the spec after the fix answers no: the question asks for more than the fix wrote',
+      why: `The grader said no on the spec after the fix. ${said(after)}`,
+    };
+  return null;
+}
+
+async function runCase(row, link) {
   const id = row.id;
   const caseFile = path.join(
     repo,
@@ -430,6 +485,14 @@ async function runCase(row, c, link, p) {
     'case.json'
   );
   const theCase = readJson(caseFile, {});
+  // The trees are under the work directory, so a run sees its path.
+  const named = (theCase.scrub || []).find((k) =>
+    work.toLowerCase().includes(k.toLowerCase())
+  );
+  if (named)
+    throw new Error(
+      `the work directory ${work} names ${named}, and a run would see it: use another --work`
+    );
   const dir = path.join(work, id);
   fs.mkdirSync(dir, { recursive: true });
 
@@ -449,23 +512,30 @@ async function runCase(row, c, link, p) {
       'no answer key for this document: the question cannot be calibrated';
     return;
   }
-  await Promise.all([
-    grade(before, theCase.question, `${before}.verdict.json`),
-    grade(after, theCase.question, `${after}.verdict.json`),
-  ]);
-  const failsBefore =
-    evals(['score', '--case', id, '--expect', 'fail', before], {
-      allowFail: true,
-    }).status === 0;
-  const passesAfter =
-    evals(['score', '--case', id, '--expect', 'pass', after], {
-      allowFail: true,
-    }).status === 0;
-  if (!failsBefore || !passesAfter) {
+  let bad = await calibrate(id, theCase.question, before, after);
+  let tries = 'one try';
+  if (bad) {
+    // One more try: the model sees its question and what the grader answered.
+    say(`  ${id}: ${bad.note}; asking for another question`);
+    const again = await propose({ fix: theCase.fix }, link, {
+      question: theCase.question,
+      why: bad.why,
+    });
+    const question = String(again?.question || '').trim();
+    const names = (theCase.scrub || []).some((k) =>
+      question.toLowerCase().includes(k.toLowerCase())
+    );
+    if (question && !names && question !== theCase.question) {
+      theCase.question = question;
+      row.question = question;
+      fs.writeFileSync(caseFile, JSON.stringify(theCase, null, 2) + '\n');
+      bad = await calibrate(id, question, before, after);
+      tries = 'two tries';
+    }
+  }
+  if (bad) {
     row.outcome = 'question not calibrated';
-    row.note = !failsBefore
-      ? 'the spec before the fix already answers yes: the question is too loose'
-      : 'the spec after the fix answers no: the question asks for more than the fix wrote';
+    row.note = `${bad.note} (${tries})`;
     return;
   }
   if (o['propose-only']) {
@@ -479,24 +549,34 @@ async function runCase(row, c, link, p) {
   const trees = [];
   for (const mode of ['before', 'after'])
     for (let n = 1; n <= RUNS; n++) {
+      // The run works in a directory with a random name: its path names
+      // neither the ticket nor the side. The link next to the logs says
+      // which tree is which run.
+      const cwd = path.join(
+        work,
+        'trees',
+        crypto.randomBytes(6).toString('hex')
+      );
       const tree = path.join(dir, `${mode}-${n}`);
-      const out = evals(['setup', '--case', id, '--dir', tree]).out;
+      const out = evals(['setup', '--case', id, '--dir', cwd]).out;
+      fs.symlinkSync(cwd, tree, 'junction');
       const promptFile = (out.match(/^Prompt: (.+)$/m) || [])[1];
       const runLine = (out.match(/^Run: (.+)$/m) || [])[1] || '';
       const flags =
         (runLine.split('--strict-mcp-config')[1] || '')
           .match(/'[^']*'|\S+/g)
           ?.map((t) => t.replace(/^'(.*)'$/, '$1')) || [];
-      const file = path.join(tree, 'context', 'product', 'lessons.md');
+      const file = path.join(cwd, 'context', 'product', 'lessons.md');
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, lessons[mode]);
-      git([...treeGit, 'add', '-A'], tree);
+      git([...treeGit, 'add', '-A'], cwd);
       git(
         [...treeGit, 'commit', '-q', '--amend', '--no-edit', '--no-verify'],
-        tree
+        cwd
       );
       trees.push({
         mode,
+        cwd,
         tree,
         prompt: fs.readFileSync(promptFile, 'utf8').trim(),
         flags,
@@ -507,7 +587,7 @@ async function runCase(row, c, link, p) {
     claude(
       ['-p', t.prompt, '--strict-mcp-config', ...t.flags, '--model', MODEL],
       {
-        cwd: t.tree,
+        cwd: t.cwd,
         env: { AWOS_UNATTENDED: '1' },
         out: `${t.tree}.log`,
         timeoutMs: TIMEOUT_MS,
@@ -565,14 +645,27 @@ async function runCase(row, c, link, p) {
   ) {
     evals(['lesson', '--case', id]);
     row.outcome = 'rule added';
-  } else if (row.before.passed > 0) {
+    return;
+  }
+  const sides = `without the rule the spec covers it in ${row.before.passed} of ${row.before.runs} runs, with it in ${row.after.passed} of ${row.after.runs}`;
+  const uncounted = missing
+    ? `${missing} of ${2 * RUNS} runs were not counted (no document, a leak or no grade): see score.md and the logs`
+    : '';
+  if (row.before.runs && row.before.passed === row.before.runs) {
     row.outcome = 'no rule needed';
     row.note = `the spec covers it without the rule in ${row.before.passed} of ${row.before.runs} runs`;
+  } else if (
+    row.before.passed > 0 &&
+    row.after.runs &&
+    row.after.passed === row.after.runs
+  ) {
+    // Some runs find the point on their own: no proof, and no reason to
+    // reject the rule either.
+    row.outcome = 'may help, a person decides';
+    row.note = [sides, uncounted].filter(Boolean).join('; ');
   } else {
     row.outcome = 'not proven';
-    row.note = missing
-      ? `${missing} of ${2 * RUNS} runs were not counted (no document, a leak or no grade): see score.md and the logs`
-      : `with the rule the spec covers it in ${row.after.passed} of ${row.after.runs} runs`;
+    row.note = uncounted || sides;
   }
 }
 
@@ -782,7 +875,7 @@ async function oneCandidate(c, row) {
     return true;
   }
   if (request) row.input = request.from;
-  await runCase(row, c, link, p);
+  await runCase(row, link);
   return true;
 }
 
@@ -863,12 +956,7 @@ async function runKept(id) {
   }
   say(`case ${id}: ${theCase.title}`);
   try {
-    await runCase(
-      row,
-      null,
-      { spec: path.basename(theCase.spec) },
-      { outcome: theCase.class }
-    );
+    await runCase(row, { spec: path.basename(theCase.spec) });
   } catch (e) {
     row.outcome = 'not run';
     row.note = errorText(e);
@@ -926,7 +1014,7 @@ const lines = [
   '',
   `Cost: ${usd(total)} (spec runs ${usd(cost.generation)}, grading ${usd(cost.grading)}, cards ${usd(cost.triage)}). Time: ${Math.round((Date.now() - started) / 60000)} min.`,
   '',
-  'A rule is added to `context/product/lessons.md` only when every run without it missed the point and every run with it covered it; the other rows keep their case and results and add no rule. Merge to accept every row. Close the pull request to reject all of them: every later run reads the closed pull request and skips its fixes. To reject one row, delete its case directory and its line in `context/product/lessons.md`, and add `{ "fix": "<full sha>", "reason": "rejected in review" }` to `context/evals/dropped.json`; without that entry the next run proposes the fix again.',
+  'A rule is added to `context/product/lessons.md` only when every run without it missed the point and every run with it covered it; the other rows keep their case and results and add no rule. To keep the rule of a row that says it may help, add it to that file by hand on this branch. Merge to accept every row. Close the pull request to reject all of them: every later run reads the closed pull request and skips its fixes. To reject one row, delete its case directory and its line in `context/product/lessons.md`, and add `{ "fix": "<full sha>", "reason": "rejected in review" }` to `context/evals/dropped.json`; without that entry the next run proposes the fix again.',
   '',
   // The fixes this pull request decides, read back by the workflow when the
   // pull request is closed without a merge (--rejected).

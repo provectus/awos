@@ -997,7 +997,7 @@ test('score reads a tree, refuses a leaked run, and list reports the recorded ra
   const specText = `# Greeting\n\n- ${CRITERION}\n`;
   for (const [dir, extra] of [
     [clean, ''],
-    [leaked, '\nSee PROJ-11.\n'],
+    [leaked, '\nSee the case proj-11.\n'],
   ]) {
     const d = path.join(dir, 'context', 'spec', '005-greeting');
     fs.mkdirSync(d, { recursive: true });
@@ -1033,7 +1033,7 @@ test('score reads a tree, refuses a leaked run, and list reports the recorded ra
   );
   assert.ok(
     /\| before-1 \| LEAK \|/.test(r.out),
-    'a run whose output names the fix ticket is a leak'
+    'a run whose output names the fix ticket is a leak, in lower case too, as a case id has it'
   );
   assert.ok(
     /Pass rate: 1 of 1 \(1 not counted\)/.test(r.out),

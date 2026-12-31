@@ -13,7 +13,12 @@ Read the commit message, the spec documents as they were before the fix, and the
 
 ## For a business or a technical case, also write
 
-- **question**: one yes-or-no question about a regenerated document, where yes means the gap is closed. A reader must be able to answer it from the document alone. Ask about the behaviour, not about the fix's wording. A document that raises the point as an open question also closes the gap, so phrase it as "Does the spec either say …, or raise it as an open question?". Example: "Does the spec either say what the card shows when a contact's name is longer than the card, or raise it as an open question?"
+- **question**: one yes-or-no question about a regenerated document, where yes means the gap is closed. A reader must be able to answer it from the document alone. Ask about the behaviour, not about the fix's wording. A document that raises the point as an open question also closes the gap, so phrase it as "Does the spec either say …, or raise it as an open question?". Example: "Does the spec either say what the card shows when a contact's name is longer than the card, or raise it as an open question?" The spec before the fix must get a no. Which question does that depends on what that spec said:
+  - **It was silent on the case.** Ask only whether the new spec covers the case, as in the example, and leave out what the fix decided. A regenerated spec may settle the case another way, and the gap is still closed. "… say what the card shows when a contact's name is longer than the card …" is right. "… say that the card cuts a long name at 40 characters and ends it with an ellipsis …" is wrong: it fails a spec that covers the long name and wraps it to a second line.
+  - **It stated the wrong behaviour for the case.** A question about the subject gets a yes from it, so name the right behaviour: "Does the spec either say **that** a manager with the setting off still gets messages about committed work, or raise it as an open question?", not "… say **whether** the manager gets them".
+
+  Check a question for a silent spec before you reply: if a spec that covers the case but decides it differently from the fix would get a no, the question is too narrow. Rewrite it.
+
 - **lesson**: one general rule in one line: what a spec of this kind has to state. Write it for a spec of a different feature, because that is where it will be read. Example: "A text built from user data has a criterion for a value longer than its container", not "Contact names must be truncated".
 
 Never name a ticket key (such as ABC-123) in the question or the lesson.
@@ -37,3 +42,5 @@ Never name a ticket key (such as ABC-123) in the question or the lesson.
 ## The spec documents before the fix
 
 {{SPECS}}
+
+{{RETRY}}

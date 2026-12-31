@@ -39,6 +39,11 @@ const reply = (result, usd) =>
 if (a.includes('evals:grader')) {
   const doc = prompt.match(/<docPath>(.*)<\\/docPath>/)[1];
   if (/before|after/.test(doc)) process.exit(5);
+  // A question that asks for the subject only: every spec passes it.
+  if (/greets anybody/.test(prompt)) {
+    reply(JSON.stringify({ pass: true, quote: 'The page greets the user by name.', reason: 'it names a greeting' }), 0.01);
+    process.exit(0);
+  }
   const line = fs.readFileSync(doc, 'utf8').split('\\n').find((l) => /guest/.test(l));
   const v = line
     ? { pass: true, quote: line.replace(/^- /, ''), reason: 'it states the case' }
@@ -46,24 +51,48 @@ if (a.includes('evals:grader')) {
   reply('\`\`\`json\\n' + JSON.stringify(v) + '\\n\`\`\`', 0.01);
 } else if (prompt.startsWith('/awos:spec')) {
   if (process.env.AWOS_UNATTENDED !== '1') process.exit(3);
+  // A run that may schedule a wake-up keeps the job waiting for it.
+  const denied = a.slice(a.indexOf('--disallowedTools') + 1);
+  if (!a.includes('--disallowedTools') || !denied.includes('ScheduleWakeup') || !denied.includes('CronCreate')) process.exit(7);
+  // Nothing the run can see names the ticket of the bug or the side.
+  const seen = [
+    process.cwd(),
+    fs.readFileSync('.git/config', 'utf8'),
+    fs.existsSync('context/product/lessons.md') ? fs.readFileSync('context/product/lessons.md', 'utf8') : '',
+  ].join(' ');
+  if (/proj-11/i.test(seen) || /before-|after-/.test(process.cwd())) process.exit(8);
   const rules = fs.existsSync('context/product/lessons.md') ? fs.readFileSync('context/product/lessons.md', 'utf8') : '';
   const lock = process.env.FAKE_NO_DOC_ONCE;
-  if (lock && /empty value/.test(rules) && !fs.existsSync(lock)) {
-    fs.writeFileSync(lock, '');
+  // The runs are parallel: only the one that creates the file is the first.
+  const first = (file) => {
+    try {
+      fs.writeFileSync(file, '', { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (lock && /empty value/.test(rules) && first(lock)) {
     reply('Stopped before writing.', 1);
     process.exit(0);
   }
   let body = '# Greeting\\n\\n- The page greets the user by name.\\n';
   if (/empty value/.test(rules)) body += '- When the name is empty, the page greets a guest.\\n';
-  fs.mkdirSync('context/spec/001-greeting', { recursive: true });
-  fs.writeFileSync('context/spec/001-greeting/functional-spec.md', body);
+  // One run without the rule that finds the point on its own.
+  const lucky = process.env.FAKE_LUCKY_ONCE;
+  if (lucky && !/empty value/.test(rules) && first(lucky)) body += '- When the name is empty, the page greets a guest.\\n';
+  const dir = 'context/spec/001-' + (process.env.FAKE_SPEC_DIR || 'greeting');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/functional-spec.md', body);
   reply('Spec written.', 1);
 } else if (/PROJ-11/.test(prompt)) {
   reply(JSON.stringify({
     outcome: process.env.FAKE_OUTCOME || 'business',
     bug: 'An empty name greeted nobody.',
     reason: 'The spec had no criterion for an empty name.',
-    question: 'Does the spec either say what the page shows when the name is empty, or raise it as an open question?',
+    question: process.env.FAKE_LOOSE === 'always' || (process.env.FAKE_LOOSE && !/Your first question did not work[^]*greets anybody[^]*said yes on the spec before the fix/.test(prompt))
+      ? 'Does the spec say whether the page greets anybody?'
+      : 'Does the spec either say what the page shows when the name is empty, or raise it as an open question?',
     lesson: process.env.FAKE_LESSON || 'A text built from user data says what it shows for an empty value.',
   }), 0.1);
 } else {
@@ -499,10 +528,8 @@ test('ci.mjs gives both sides the same lessons file but for the rule', () => {
     lessonsOf('after-1')
       .split('\n')
       .filter((l) => /^- /.test(l)),
-    [
-      '- A text built from user data says what it shows for an empty value. (case: proj-11)',
-    ],
-    'an after tree has the rule of this case alone'
+    ['- A text built from user data says what it shows for an empty value.'],
+    'an after tree has the rule of this case alone, without the tag that names the ticket'
   );
 });
 
@@ -717,5 +744,121 @@ test('ci.mjs takes the request from Jira and calibrates in propose-only mode', a
   assert.ok(
     !fs.existsSync(path.join(work, 'proj-11', 'before-1')),
     'propose-only builds no tree'
+  );
+});
+
+const looseRun = (name, loose) => {
+  const dir = path.join(tmp, name);
+  const repo = buildRepo(path.join(dir, 'project'));
+  const work = path.join(dir, 'work');
+  const r = runCiEnv(
+    { FAKE_LOOSE: loose },
+    repo,
+    '--work',
+    work,
+    '--inputs',
+    greetingInputs(dir),
+    '--fix',
+    sha.fixGreeting
+  );
+  assert.equal(r.status, 0, r.err);
+  return { repo, work, report: read(work, 'report.md') };
+};
+
+test('ci.mjs asks for another question when the first one does not calibrate', () => {
+  const { repo, report } = looseRun('loose-once', 'once');
+  assert.match(
+    report,
+    /\| rule added \| 0 of 2 \| 2 of 2 \|/,
+    'the second question, written with the first one and its failure in the prompt, lets the case run'
+  );
+  assert.match(
+    readJson(path.join(repo, 'context/evals/cases/proj-11/case.json')).question,
+    /when the name is empty/,
+    'the case keeps the question it was run with'
+  );
+});
+
+test('ci.mjs stops after a second question that does not calibrate', () => {
+  const { work, report } = looseRun('loose-always', 'always');
+  assert.match(
+    report,
+    /question not calibrated: the spec before the fix already answers yes/,
+    'the report says why the case did not run'
+  );
+  assert.ok(
+    !fs.existsSync(path.join(work, 'trees')),
+    'no spec run is paid for without a question that works'
+  );
+  assert.ok(
+    fs.existsSync(path.join(work, 'cards')) &&
+      fs.readdirSync(path.join(work, 'cards')).filter((f) => /\.json$/.test(f))
+        .length === 2,
+    'the card is read twice at most'
+  );
+});
+
+test('ci.mjs leaves a rule to a person when a run without it covers the point too', () => {
+  const run = (name, env) => {
+    const dir = path.join(tmp, name);
+    const repo = buildRepo(path.join(dir, 'project'));
+    const r = runCiEnv(
+      { FAKE_LUCKY_ONCE: path.join(dir, 'lucky'), ...env(dir) },
+      repo,
+      '--work',
+      path.join(dir, 'work'),
+      '--inputs',
+      greetingInputs(dir),
+      '--fix',
+      sha.fixGreeting
+    );
+    assert.equal(r.status, 0, r.err);
+    assert.ok(
+      !fs.existsSync(path.join(repo, 'context/product/lessons.md')),
+      'a rule that is not proven is never written by the job'
+    );
+    return read(path.join(dir, 'work'), 'report.md');
+  };
+  assert.match(
+    run('mixed', () => ({})),
+    /\| may help, a person decides: without the rule the spec covers it in 1 of 2 runs, with it in 2 of 2 \|/,
+    'a mixed result is not reported as "no rule needed"'
+  );
+  assert.match(
+    run('mixed-uncounted', (dir) => ({
+      FAKE_NO_DOC_ONCE: path.join(dir, 'lock'),
+    })),
+    /\| may help, a person decides: without the rule the spec covers it in 1 of 2 runs, with it in 1 of 1; 1 of 4 runs were not counted/,
+    'a mixed result with an uncounted run says both'
+  );
+});
+
+test('ci.mjs does not count a run that names the ticket in a directory, and refuses a work directory that names it', () => {
+  const dir = path.join(tmp, 'ticketdir');
+  const repo = buildRepo(path.join(dir, 'project'));
+  const args = ['--inputs', greetingInputs(dir), '--fix', sha.fixGreeting];
+  const work = path.join(dir, 'work');
+  const r = runCiEnv(
+    { FAKE_SPEC_DIR: 'PROJ-11-greeting' },
+    repo,
+    '--work',
+    work,
+    ...args
+  );
+  assert.equal(r.status, 0, r.err);
+  assert.match(
+    read(path.join(work, 'proj-11'), 'score.md'),
+    /LEAK \| the path context\/spec\/001-PROJ-11-greeting\/functional-spec\.md names PROJ-11/,
+    'a ticket in the name of the spec directory is a leak'
+  );
+
+  const repo2 = buildRepo(path.join(dir, 'project2'));
+  const named = path.join(dir, 'run-proj-11');
+  const r2 = runCi(repo2, '--work', named, ...args);
+  assert.equal(r2.status, 0, r2.err);
+  assert.match(
+    read(named, 'report.md'),
+    /not run: the work directory [^|]*names PROJ-11/,
+    'a run would read the ticket in its own path'
   );
 });

@@ -2534,7 +2534,7 @@ test('profiler skill and script are wired together', () => {
 
 // The evals plugin has its own independent version line, with the same
 // three-file discipline: plugin.json, marketplace entry, this pin.
-const EXPECTED_EVALS_PLUGIN_VERSION = '0.1.0';
+const EXPECTED_EVALS_PLUGIN_VERSION = '0.1.1';
 
 test(`evals plugin.json version matches its marketplace entry and equals ${EXPECTED_EVALS_PLUGIN_VERSION}`, () => {
   const pluginManifest = JSON.parse(

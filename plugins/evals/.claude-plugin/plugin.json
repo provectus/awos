@@ -1,6 +1,6 @@
 {
   "name": "evals",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Evals from post-release bugs, unattended: finds the fixes that repaired a spec's code (git blame and run.md), has a model propose each as a case with one general rule, and adds the rule to the lessons file only when the spec regenerated from the tree before it was written misses the gap without the rule and closes it with the rule. Meant for a scheduled job that opens a pull request.",
   "author": {
     "name": "Provectus"

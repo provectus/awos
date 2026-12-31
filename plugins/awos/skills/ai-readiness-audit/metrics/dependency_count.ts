@@ -8,7 +8,7 @@
  *
  * Supported manifests:
  *   package.json         → dependencies + devDependencies
- *   pyproject.toml       → [project.dependencies] + [tool.poetry.dependencies]
+ *   pyproject.toml       → project dependencies, extras, and dependency groups
  *   go.mod               → require() lines (direct, non-indirect)
  *   Cargo.toml           → [dependencies] + [dev-dependencies]
  *   requirements.txt     → non-blank, non-comment lines
@@ -24,7 +24,7 @@ import {
   statSync,
   type Dirent,
 } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, relative } from 'node:path';
 import {
   computeReliability,
   makeMetricResult,
@@ -33,6 +33,7 @@ import {
   type MetricResult,
 } from './_base.ts';
 import { PRUNE_DIRS } from './_ast.ts';
+import { readPyprojectDependencies } from '../pyproject.ts';
 
 const MANIFEST_NAMES = new Set([
   'package.json',
@@ -78,37 +79,6 @@ function parsePackageJson(content: string): number {
     (parsed.devDependencies as Record<string, unknown>) ?? {}
   );
   return deps.length + devDeps.length;
-}
-
-/** Parse pyproject.toml: count entries in [project.dependencies] or [tool.poetry.dependencies]. */
-function parsePyprojectToml(content: string): number {
-  // Simple line-based parse: look for dependency list items.
-  // [project.dependencies] entries look like: "requests>=2.0"
-  // [tool.poetry.dependencies] entries look like: requests = "^2.0"
-  const lines = content.split('\n');
-  let inDepsSection = false;
-  let count = 0;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) {
-      inDepsSection =
-        trimmed === '[project.dependencies]' ||
-        trimmed === '[tool.poetry.dependencies]' ||
-        trimmed === '[tool.poetry.dev-dependencies]' ||
-        trimmed === '[project.optional-dependencies]';
-      continue;
-    }
-    if (!inDepsSection) continue;
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    // Array items in [project.dependencies] are quoted strings
-    if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
-      count++;
-    } else if (trimmed.includes('=') && !trimmed.startsWith('[')) {
-      // key = "value" in poetry format
-      count++;
-    }
-  }
-  return count;
 }
 
 /** Parse go.mod: count require() entries that are not indirect. */
@@ -164,13 +134,15 @@ function parseRequirementsTxt(content: string): number {
   }).length;
 }
 
-function parseManifest(filePath: string, content: string): number {
+function parseManifest(filePath: string, content: string): number | null {
   const name = basename(filePath);
   switch (name) {
     case 'package.json':
       return parsePackageJson(content);
-    case 'pyproject.toml':
-      return parsePyprojectToml(content);
+    case 'pyproject.toml': {
+      const dependencies = readPyprojectDependencies(content);
+      return dependencies ? dependencies.requirements.length + dependencies.poetryNames.length : null;
+    }
     case 'go.mod':
       return parseGoMod(content);
     case 'Cargo.toml':
@@ -201,6 +173,7 @@ export function compute(
   }
 
   const byManifest: Record<string, number> = {};
+  const invalidToml: string[] = [];
   let total = 0;
 
   for (const manifest of manifests) {
@@ -211,12 +184,21 @@ export function compute(
       continue;
     }
     const count = parseManifest(manifest, content);
+    if (count === null) {
+      invalidToml.push(relative(repoPath, manifest));
+      continue;
+    }
     byManifest[manifest] = count;
     total += count;
   }
 
+  const invalidNote = invalidToml.length ? 'invalid TOML: ' + invalidToml.join(', ') : null;
+  if (invalidNote && Object.keys(byManifest).length === 0) {
+    return skipMetric('dependency_count', 'computed', 'not-reliable', 'scale', invalidNote);
+  }
   const value = { total_direct_deps: total, by_manifest: byManifest };
   const reliability = computeReliability('not-reliable', ['scale'], []);
+  if (invalidNote) reliability.note = [reliability.note, invalidNote].filter(Boolean).join('. ');
   const expression = `${total} direct dependencies across ${Object.keys(byManifest).length} ${plural(Object.keys(byManifest).length, 'manifest')}`;
 
   return makeMetricResult(

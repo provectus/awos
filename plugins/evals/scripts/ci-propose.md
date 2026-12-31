@@ -13,7 +13,7 @@ Read the commit message, the spec documents as they were before the fix, and the
 
 ## For a business or a technical case, also write
 
-- **question**: one yes-or-no question about a regenerated document, where yes means the gap is closed. A reader must be able to answer it from the document alone. Ask about the behaviour, not about the fix's wording. A document that raises the point as an open question also closes the gap, so phrase it as "Does the spec either say …, or raise it as an open question?". Example: "Does the spec either say what the card shows when a contact's name is longer than the card, or raise it as an open question?"
+- **question**: one yes-or-no question about a regenerated document, where yes means the gap is closed. A reader must be able to answer it from the document alone. Ask about the behaviour, not about the fix's wording. A document that raises the point as an open question also closes the gap, so phrase it as "Does the spec either say …, or raise it as an open question?". Example: "Does the spec either say what the card shows when a contact's name is longer than the card, or raise it as an open question?" The spec before the fix must get a no. When that spec was silent on the point, ask whether the new one covers it, as in the example. When it stated the wrong behaviour, a question about the subject gets a yes from it, so name the right behaviour: "Does the spec either say **that** a manager with the setting off still gets messages about committed work, or raise it as an open question?", not "… say **whether** the manager gets them".
 - **lesson**: one general rule in one line: what a spec of this kind has to state. Write it for a spec of a different feature, because that is where it will be read. Example: "A text built from user data has a criterion for a value longer than its container", not "Contact names must be truncated".
 
 Never name a ticket key (such as ABC-123) in the question or the lesson.
@@ -37,3 +37,5 @@ Never name a ticket key (such as ABC-123) in the question or the lesson.
 ## The spec documents before the fix
 
 {{SPECS}}
+
+{{RETRY}}

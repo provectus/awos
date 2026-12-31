@@ -15,6 +15,7 @@
 // The model half (cards, spec runs, grading) is ci.mjs next to this script.
 
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -118,6 +119,9 @@ const RUN_PERMISSIONS = [
   `'Bash(node ".awos/scripts/*)'`,
   'WebSearch',
   'WebFetch',
+  // A run that schedules its own wake-up does not exit until it fires, long
+  // after the document is written.
+  '--disallowedTools ScheduleWakeup CronCreate',
 ].join(' ');
 // What the installer writes: the commands, templates and scripts, the
 // wrappers, and the agents AWOS ships.
@@ -1266,7 +1270,8 @@ function cmdSetup(o) {
     'commit.gpgsign=false',
   ];
   tree.run(['init', '-q', '-b', 'eval']);
-  tree.run(['config', 'eval.case', c.id]);
+  // A hash: a run can read this config, and the case id is the ticket key.
+  tree.run(['config', 'eval.case', caseMark(c.id)]);
   tree.run(['add', '-A', '-f']);
   tree.run([...id, 'commit', '-q', '--no-verify', '-m', 'eval base']);
 
@@ -1336,9 +1341,19 @@ function cmdAnswer(o) {
   );
 }
 
+// Marks a tree with its case and does not name the ticket.
+const caseMark = (id) =>
+  crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
+// A ticket key in any case: a case id is its key in lower case.
+const namesKey = (text, key) =>
+  new RegExp(
+    `(?<![A-Za-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`,
+    'i'
+  ).test(text);
+
 function generatedDoc(c, dir) {
   const tree = gitFor(dir);
-  if (tree.tryGit('config', 'eval.case').trim() !== c.id)
+  if (tree.tryGit('config', 'eval.case').trim() !== caseMark(c.id))
     die(`${dir} is not a tree that setup built for case "${c.id}"`);
   const changed = tree
     .tryGit('status', '--porcelain', '--untracked-files=all', '--', 'context')
@@ -1358,7 +1373,8 @@ function generatedDoc(c, dir) {
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
     const text = fs.readFileSync(abs, 'utf8');
     for (const k of c.scrub || [])
-      if (text.includes(k)) leaks.push(`${p} names ${k}`);
+      if (namesKey(p, k)) leaks.push(`the path ${p} names ${k}`);
+      else if (namesKey(text, k)) leaks.push(`${p} names ${k}`);
   }
   return {
     doc: docs.length ? path.join(dir, docs[0]) : null,

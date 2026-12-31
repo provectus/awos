@@ -4,11 +4,12 @@
  * Single Responsibility: Plugin marketplace registration
  */
 
-const fs = require('fs');
-const fsPromises = fs.promises;
 const path = require('path');
 const { log } = require('../utils/logger');
-const { pathExists } = require('../utils/fs-utils');
+const {
+  readJsonConfig,
+  writeJsonConfigAtomic,
+} = require('../utils/json-config');
 
 const SETTINGS_FILE = '.claude/settings.json';
 const MARKETPLACE_NAME = 'awos-marketplace';
@@ -33,18 +34,10 @@ const MARKETPLACE_CONFIG = {
  */
 async function configureMarketplace({ workingDir, dryRun = false }) {
   const settingsPath = path.join(workingDir, SETTINGS_FILE);
-  const fileExists = await pathExists(settingsPath);
-
-  let settings = {};
-
-  if (fileExists) {
-    const content = await fsPromises.readFile(settingsPath, 'utf-8');
-    try {
-      settings = JSON.parse(content);
-    } catch (error) {
-      throw new Error(`Invalid JSON in ${SETTINGS_FILE}: ${error.message}`);
-    }
-  }
+  const { exists: fileExists, data: settings } = await readJsonConfig(
+    settingsPath,
+    { label: SETTINGS_FILE, objectKey: 'extraKnownMarketplaces' }
+  );
 
   if (!settings.extraKnownMarketplaces) {
     settings.extraKnownMarketplaces = {};
@@ -58,10 +51,7 @@ async function configureMarketplace({ workingDir, dryRun = false }) {
   settings.extraKnownMarketplaces[MARKETPLACE_NAME] = MARKETPLACE_CONFIG;
 
   if (!dryRun) {
-    await fsPromises.writeFile(
-      settingsPath,
-      JSON.stringify(settings, null, 2) + '\n'
-    );
+    await writeJsonConfigAtomic(settingsPath, settings);
 
     if (fileExists) {
       log(`Added ${MARKETPLACE_NAME} to existing ${SETTINGS_FILE}`, 'success');
@@ -73,4 +63,4 @@ async function configureMarketplace({ workingDir, dryRun = false }) {
   return { marketplaceConfigured: true };
 }
 
-module.exports = { configureMarketplace };
+module.exports = { configureMarketplace, SETTINGS_FILE, MARKETPLACE_NAME };

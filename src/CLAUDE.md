@@ -34,13 +34,14 @@ src/
 │   ├── mcp-configurator.js
 │   └── marketplace-configurator.js
 ├── utils/
+│   ├── cli-args.js         # Strict argv parsing (unknown flags → exit 2), usage text
 │   ├── fs-utils.js
 │   ├── logger.js
 │   ├── pattern-matcher.js
 │   └── prompt.js           # readline-based overwrite prompt (Y/N + explanation)
 ├── core/
 │   └── setup-orchestrator.js # Runs setup steps in order, plumbs promptForOverwrite
-└── index.js                 # Entry point, parses CLI args (--dry-run, --overwrite, --no-overwrite)
+└── index.js                 # Entry point: validates CLI args via utils/cli-args.js, then runs setup
 ```
 
 ## What Gets Copied Where
@@ -72,6 +73,10 @@ Operations marked `preserveOnUpdate: true` run a conflict scan in `file-copier.j
 
 **`--no-overwrite`** — Explicit opt-out from overwriting `.claude/commands/awos/*` and `.claude/agents/awos/*`. Same effect as the safe default for non-TTY runs.
 
+**`--help` / `-h`**, **`--version` / `-v`** — Print usage or the package version and exit without touching the project.
+
+Any other argument is rejected with exit code 2 before anything is written, and `--overwrite` cannot be combined with `--no-overwrite`.
+
 Files under `.awos/` are updated unconditionally — these are framework internals. Files under `.claude/commands/awos/` and `.claude/agents/awos/` are the user's customization layer; the installer prompts before overwriting them when they already exist. In non-interactive runs (no TTY), the default is **preserve** to avoid silently clobbering user edits — pass `--overwrite` to override.
 
 ## Common Modifications
@@ -83,7 +88,7 @@ Files under `.awos/` are updated unconditionally — these are framework interna
 → Edit `copyOperations` array in `config/setup-config.js`
 
 **Add new CLI flags:**
-→ Parse in `index.js`, pass to orchestrator, use in services
+→ Declare in `utils/cli-args.js` (`OPTIONS` + `USAGE`), read in `index.js`, pass to orchestrator, use in services
 
 **Change messages/styling:**
 → Edit `config/constants.js` or `utils/logger.js`

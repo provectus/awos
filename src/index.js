@@ -7,6 +7,7 @@
 const { runSetup } = require('./core/setup-orchestrator');
 const { log } = require('./utils/logger');
 const { createDefaultOverwritePrompt } = require('./utils/prompt');
+const { parseCliArgs, USAGE } = require('./utils/cli-args');
 
 /**
  * Main application entry point
@@ -16,11 +17,22 @@ async function main() {
   const workingDir = process.cwd();
   const packageRoot = __dirname + '/..';
 
-  // Parse command line arguments.
-  const argv = process.argv.slice(2);
-  const dryRun = argv.includes('--dry-run');
-  const forceOverwrite = argv.includes('--overwrite');
-  const forcePreserve = argv.includes('--no-overwrite');
+  // Parse and validate command line arguments before touching the disk:
+  // an unknown flag (or --help / --version) must never run the install.
+  const args = parseCliArgs(process.argv.slice(2));
+  if (args.error) {
+    console.error(`awos: ${args.error}\n\n${USAGE}`);
+    process.exit(2);
+  }
+  if (args.help) {
+    console.log(USAGE);
+    return;
+  }
+  if (args.version) {
+    console.log(require('../package.json').version);
+    return;
+  }
+  const { dryRun, forceOverwrite, forcePreserve } = args;
 
   // The prompt fires only for copy operations marked `preserveOnUpdate`
   // (currently just .claude/commands/awos). In TTY mode the user gets an
